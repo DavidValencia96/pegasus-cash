@@ -1,0 +1,14 @@
+# Dependencias
+node_modules/
+dist/
+build/
+
+# Variables de entorno y secretos (NUNCA subir)
+.env
+.env.*
+!.env.example
+
+# Logs y temporales
+*.log
+coverage/
+.DS_Store

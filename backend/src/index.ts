@@ -1,0 +1,34 @@
+import express from "express";
+import helmet from "helmet";
+import cors from "cors";
+import cookieParser from "cookie-parser";
+import rateLimit from "express-rate-limit";
+import { env } from "./config/env.js";
+import { pool } from "./config/db.js";
+
+const app = express();
+
+app.use(helmet());
+app.use(cors({ origin: env.FRONTEND_URL, credentials: true }));
+app.use(cookieParser());
+app.use(express.json({ limit: "1mb" }));
+app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100 }));
+
+app.use((_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+
+app.get("/api/health", async (_req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    res.json({ ok: true, db: "connected" });
+  } catch (err) {
+    console.error("Error de conexión DB:", err);
+    res.status(503).json({ ok: false, db: "disconnected" });
+  }
+});
+
+app.listen(env.PORT, () => {
+  console.log(`API pegasus-cash corriendo en http://localhost:${env.PORT}`);
+});
