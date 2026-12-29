@@ -254,3 +254,20 @@ export async function resetPasswordWithOtp(input: { email: string; code: string;
   // Por seguridad, revocar todas las sesiones activas
   await pool.query("UPDATE sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL", [user.id]);
 }
+
+export async function getUserById(userId: string) {
+  const [rows] = await pool.query<any[]>(
+    "SELECT id, email, full_name AS fullName, role FROM users WHERE id = ? LIMIT 1",
+    [userId]
+  );
+
+  const user = rows[0];
+  if (!user) return null;
+
+  return {
+    id: user.id as string,
+    email: user.email as string,
+    fullName: user.fullName as string,
+    role: user.role as "user" | "admin"
+  };
+}

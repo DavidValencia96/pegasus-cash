@@ -1,11 +1,46 @@
 import { Router } from "express";
 import { env } from "../../config/env.js";
-import { registerSchema, verifyEmailSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema } from "./auth.schema.js";
-import { registerUser, verifyEmailOtp, loginUser,  rotateRefreshToken,  logoutSession,  requestPasswordReset,  resetPasswordWithOtp } from "./auth.service.js";
+import { requireAuth, type AuthenticatedRequest } from "../../middlewares/requireAuth.js";
+import {
+  registerSchema,
+  verifyEmailSchema,
+  loginSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema
+} from "./auth.schema.js";
+import {
+  registerUser,
+  verifyEmailOtp,
+  loginUser,
+  rotateRefreshToken,
+  logoutSession,
+  requestPasswordReset,
+  resetPasswordWithOtp,
+  getUserById
+} from "./auth.service.js";
 
 export const authRouter = Router();
 
 const isProd = env.NODE_ENV === "production";
+
+authRouter.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (!req.userId) {
+    res.status(401).json({ ok: false, error: "No autenticado" });
+    return;
+  }
+
+  try {
+    const user = await getUserById(req.userId);
+    if (!user) {
+      res.status(401).json({ ok: false, error: "Usuario no encontrado" });
+      return;
+    }
+
+    res.json({ ok: true, user });
+  } catch {
+    res.status(500).json({ ok: false, error: "Error interno del servidor" });
+  }
+});
 
 authRouter.post("/register", async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);

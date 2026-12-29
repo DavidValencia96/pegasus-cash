@@ -1,4 +1,11 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useEffect,
+  type ReactNode
+} from "react";
 import { apiRequest } from "../lib/api";
 
 export interface AuthUser {
@@ -10,6 +17,7 @@ export interface AuthUser {
 
 interface AuthContextValue {
   user: AuthUser | null;
+  checkingSession: boolean;
   login: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   register: (fullName: string, email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   verifyEmail: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
@@ -20,6 +28,25 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    async function restoreSession() {
+      const res = await apiRequest<AuthUser>("/api/auth/me");
+      if (!active) return;
+      if (res.ok && res.user) {
+        setUser(res.user);
+      } else if (res.ok && res.data) {
+        setUser(res.data);
+      }
+      setCheckingSession(false);
+    }
+    void restoreSession();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await apiRequest<AuthUser>("/api/auth/login", {
@@ -55,7 +82,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, login, register, verifyEmail, logout }}>
+    <AuthContext.Provider
+      value={{ user, checkingSession, login, register, verifyEmail, logout }}
+    >
       {children}
     </AuthContext.Provider>
   );

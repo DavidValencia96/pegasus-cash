@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Menu } from "lucide-react";
+import { Menu, Loader2 } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AuthPage } from "./modules/auth/AuthPage";
 import { Sidebar, type NavTab } from "./components/Sidebar";
@@ -9,9 +9,17 @@ import { DashboardPage } from "./modules/dashboard/DashboardPage";
 import { DebtsPage } from "./modules/debts/DebtsPage";
 
 function AppShell() {
-  const { user } = useAuth();
+  const { user, checkingSession } = useAuth();
   const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  if (checkingSession) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-teal-700">
+        <Loader2 className="w-7 h-7 animate-spin" />
+      </div>
+    );
+  }
 
   if (!user) return <AuthPage />;
 
