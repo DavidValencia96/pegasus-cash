@@ -14,7 +14,10 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(32),
   OTP_PEPPER: z.string().min(16),
   RESEND_API_KEY: z.string().min(10).optional(),
-  EMAIL_FROM: z.string().email().default("onboarding@resend.dev")
+  EMAIL_FROM: z.string().email().default("onboarding@resend.dev"),
+  WHATSAPP_VERIFY_TOKEN: z.string().min(1).default("pegasus_verify_token"),
+  WHATSAPP_ACCESS_TOKEN: z.string().optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

@@ -9,6 +9,7 @@ import { authRouter } from "./modules/auth/auth.routes.js";
 import { categoriesRouter } from "./modules/categories/categories.routes.js";
 import { transactionsRouter } from "./modules/transactions/transactions.routes.js";
 import { debtsRouter } from "./modules/debts/debts.routes.js";
+import { whatsappRouter } from "./modules/whatsapp/whatsapp.routes.js";
 
 const app = express();
 
@@ -37,6 +38,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/categories", categoriesRouter);
 app.use("/api/transactions", transactionsRouter);
 app.use("/api/debts", debtsRouter);
+app.use("/api/webhooks/whatsapp", whatsappRouter);
 
 app.listen(env.PORT, () => {
   console.log(`API pegasus-cash corriendo en http://localhost:${env.PORT}`);
