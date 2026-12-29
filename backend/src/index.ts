@@ -7,6 +7,7 @@ import { env } from "./config/env.js";
 import { pool } from "./config/db.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { categoriesRouter } from "./modules/categories/categories.routes.js";
+import { transactionsRouter } from "./modules/transactions/transactions.routes.js";
 
 const app = express();
 
@@ -33,6 +34,7 @@ app.get("/api/health", async (_req, res) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/categories", categoriesRouter);
+app.use("/api/transactions", transactionsRouter);
 
 app.listen(env.PORT, () => {
   console.log(`API pegasus-cash corriendo en http://localhost:${env.PORT}`);

@@ -1,0 +1,169 @@
+import crypto from "node:crypto";
+import type { RowDataPacket, ResultSetHeader } from "mysql2";
+import { pool } from "../../config/db.js";
+
+export interface TransactionRow extends RowDataPacket {
+  id: string;
+  category_id: string | null;
+  category_name: string | null;
+  category_icon: string | null;
+  category_color: string | null;
+  type: "gasto" | "ingreso";
+  amount: string;
+  description: string;
+  occurred_at: Date;
+  origin: "web" | "whatsapp";
+  created_at: Date;
+}
+
+async function ensureCategoryOwnership(userId: string, categoryId: string): Promise<boolean> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT id FROM categories WHERE id = ? AND user_id = ? AND deleted_at IS NULL LIMIT 1",
+    [categoryId, userId]
+  );
+  return rows.length > 0;
+}
+
+export async function listTransactions(
+  userId: string,
+  filters: {
+    type?: "gasto" | "ingreso" | undefined;
+    categoryId?: string | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    limit: number;
+    offset: number;
+  }
+) {
+  const conditions: string[] = ["t.user_id = ?", "t.deleted_at IS NULL"];
+  const params: (string | number)[] = [userId];
+
+  if (filters.type) {
+    conditions.push("t.type = ?");
+    params.push(filters.type);
+  }
+  if (filters.categoryId) {
+    conditions.push("t.category_id = ?");
+    params.push(filters.categoryId);
+  }
+  if (filters.from) {
+    conditions.push("t.occurred_at >= ?");
+    params.push(filters.from);
+  }
+  if (filters.to) {
+    conditions.push("t.occurred_at <= ?");
+    params.push(filters.to);
+  }
+
+  params.push(filters.limit, filters.offset);
+
+  const [rows] = await pool.query<TransactionRow[]>(
+    `SELECT t.id, t.category_id, c.name AS category_name, c.icon AS category_icon,
+            c.color AS category_color, t.type, t.amount, t.description,
+            t.occurred_at, t.origin, t.created_at
+     FROM transactions t
+     LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
+     WHERE ${conditions.join(" AND ")}
+     ORDER BY t.occurred_at DESC, t.created_at DESC
+     LIMIT ? OFFSET ?`,
+    params
+  );
+
+  return rows;
+}
+
+export async function createTransaction(
+  userId: string,
+  input: {
+    categoryId?: string | null | undefined;
+    type: "gasto" | "ingreso";
+    amount: number;
+    description: string;
+    occurredAt?: string | undefined;
+  }
+) {
+  if (input.categoryId) {
+    const validCat = await ensureCategoryOwnership(userId, input.categoryId);
+    if (!validCat) throw new Error("CATEGORY_NOT_FOUND");
+  }
+
+  const id = crypto.randomUUID();
+  const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
+
+  await pool.query(
+    `INSERT INTO transactions (id, user_id, category_id, type, amount, description, occurred_at, origin)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'web')`,
+    [id, userId, input.categoryId ?? null, input.type, input.amount, input.description, occurredAt]
+  );
+
+  const [rows] = await pool.query<TransactionRow[]>(
+    `SELECT t.id, t.category_id, c.name AS category_name, c.icon AS category_icon,
+            c.color AS category_color, t.type, t.amount, t.description,
+            t.occurred_at, t.origin, t.created_at
+     FROM transactions t
+     LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
+     WHERE t.id = ? AND t.user_id = ? LIMIT 1`,
+    [id, userId]
+  );
+  return rows[0];
+}
+
+export async function updateTransaction(
+  userId: string,
+  txId: string,
+  input: {
+    categoryId?: string | null | undefined;
+    type?: "gasto" | "ingreso" | undefined;
+    amount?: number | undefined;
+    description?: string | undefined;
+    occurredAt?: string | undefined;
+  }
+) {
+  if (input.categoryId) {
+    const validCat = await ensureCategoryOwnership(userId, input.categoryId);
+    if (!validCat) throw new Error("CATEGORY_NOT_FOUND");
+  }
+
+  const [result] = await pool.query<ResultSetHeader>(
+    `UPDATE transactions
+     SET category_id = CASE WHEN ? THEN ? ELSE category_id END,
+         type = COALESCE(?, type),
+         amount = COALESCE(?, amount),
+         description = COALESCE(?, description),
+         occurred_at = COALESCE(?, occurred_at)
+     WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+    [
+      input.categoryId !== undefined,
+      input.categoryId ?? null,
+      input.type ?? null,
+      input.amount ?? null,
+      input.description ?? null,
+      input.occurredAt ? new Date(input.occurredAt) : null,
+      txId,
+      userId
+    ]
+  );
+
+  if (result.affectedRows === 0) return null;
+
+  const [rows] = await pool.query<TransactionRow[]>(
+    `SELECT t.id, t.category_id, c.name AS category_name, c.icon AS category_icon,
+            c.color AS category_color, t.type, t.amount, t.description,
+            t.occurred_at, t.origin, t.created_at
+     FROM transactions t
+     LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
+     WHERE t.id = ? AND t.user_id = ? LIMIT 1`,
+    [txId, userId]
+  );
+  return rows[0] ?? null;
+}
+
+export async function softDeleteTransaction(userId: string, txId: string): Promise<boolean> {
+  const [result] = await pool.query<ResultSetHeader>(
+    `UPDATE transactions
+     SET deleted_at = NOW()
+     WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+    [txId, userId]
+  );
+  return result.affectedRows > 0;
+}
