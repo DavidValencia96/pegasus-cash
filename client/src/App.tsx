@@ -5,10 +5,11 @@ import { AuthPage } from "./modules/auth/AuthPage";
 import { Sidebar, type NavTab } from "./components/Sidebar";
 import { CategoriesPage } from "./modules/categories/CategoriesPage";
 import { TransactionsPage } from "./modules/transactions/TransactionsPage";
+import { DashboardPage } from "./modules/dashboard/DashboardPage";
 
 function AppShell() {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<NavTab>("transactions");
+  const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   if (!user) return <AuthPage />;
@@ -34,11 +35,9 @@ function AppShell() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
+          {activeTab === "dashboard" && <DashboardPage />}
           {activeTab === "categories" && <CategoriesPage />}
           {activeTab === "transactions" && <TransactionsPage />}
-          {activeTab === "dashboard" && (
-            <p className="text-slate-600">Siguiente paso: Resumen y gráficas.</p>
-          )}
           {activeTab === "debts" && (
             <p className="text-slate-600">Siguiente paso: Deudas.</p>
           )}

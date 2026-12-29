@@ -4,7 +4,7 @@ import "dotenv/config";
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "staging", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
-  FRONTEND_URL: z.string().url(),
+  CLIENT_URL: z.string().url(),
   DB_HOST: z.string().min(1),
   DB_PORT: z.coerce.number().int().positive().default(3307),
   DB_USER: z.string().min(1),
