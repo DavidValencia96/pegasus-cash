@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type CookieOptions } from "express";
 import { env } from "../../config/env.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middlewares/requireAuth.js";
 import {
@@ -22,6 +22,37 @@ import {
 export const authRouter = Router();
 
 const isProd = env.NODE_ENV === "production";
+const sameSite: CookieOptions["sameSite"] = isProd ? "none" : "lax";
+
+const accessCookieOptions: CookieOptions = {
+  httpOnly: true,
+  secure: isProd,
+  sameSite,
+  path: "/",
+  maxAge: 15 * 60 * 1000
+};
+
+const refreshCookieOptions: CookieOptions = {
+  httpOnly: true,
+  secure: isProd,
+  sameSite,
+  path: "/api/auth/refresh",
+  maxAge: 7 * 24 * 60 * 60 * 1000
+};
+
+const clearAccessCookieOptions: CookieOptions = {
+  httpOnly: true,
+  secure: isProd,
+  sameSite,
+  path: "/"
+};
+
+const clearRefreshCookieOptions: CookieOptions = {
+  httpOnly: true,
+  secure: isProd,
+  sameSite,
+  path: "/api/auth/refresh"
+};
 
 authRouter.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
   if (!req.userId) {
@@ -90,19 +121,8 @@ authRouter.post("/login", async (req, res) => {
       ipAddress: req.ip ?? ""
     });
 
-    res.cookie("access_token", result.accessToken, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: "lax",
-      maxAge: 15 * 60 * 1000
-    });
-    res.cookie("refresh_token", result.refreshToken, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: "lax",
-      path: "/api/auth/refresh",
-      maxAge: 7 * 24 * 60 * 60 * 1000
-    });
+    res.cookie("access_token", result.accessToken, accessCookieOptions);
+    res.cookie("refresh_token", result.refreshToken, refreshCookieOptions);
 
     res.json({ ok: true, user: result.user });
   } catch (err) {
@@ -128,24 +148,13 @@ authRouter.post("/refresh", async (req, res) => {
       ipAddress: req.ip ?? ""
     });
 
-    res.cookie("access_token", result.accessToken, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: "lax",
-      maxAge: 15 * 60 * 1000
-    });
-    res.cookie("refresh_token", result.refreshToken, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: "lax",
-      path: "/api/auth/refresh",
-      maxAge: 7 * 24 * 60 * 60 * 1000
-    });
+    res.cookie("access_token", result.accessToken, accessCookieOptions);
+    res.cookie("refresh_token", result.refreshToken, refreshCookieOptions);
 
     res.json({ ok: true, user: result.user });
   } catch {
-    res.clearCookie("access_token");
-    res.clearCookie("refresh_token", { path: "/api/auth/refresh" });
+    res.clearCookie("access_token", clearAccessCookieOptions);
+    res.clearCookie("refresh_token", clearRefreshCookieOptions);
     res.status(401).json({ ok: false, error: "Sesión inválida" });
   }
 });
@@ -153,8 +162,8 @@ authRouter.post("/refresh", async (req, res) => {
 authRouter.post("/logout", async (req, res) => {
   const token = req.cookies?.refresh_token as string | undefined;
   await logoutSession(token);
-  res.clearCookie("access_token");
-  res.clearCookie("refresh_token", { path: "/api/auth/refresh" });
+  res.clearCookie("access_token", clearAccessCookieOptions);
+  res.clearCookie("refresh_token", clearRefreshCookieOptions);
   res.json({ ok: true, message: "Sesión cerrada" });
 });
 
@@ -181,8 +190,8 @@ authRouter.post("/reset-password", async (req, res) => {
   }
   try {
     await resetPasswordWithOtp(parsed.data);
-    res.clearCookie("access_token");
-    res.clearCookie("refresh_token", { path: "/api/auth/refresh" });
+    res.clearCookie("access_token", clearAccessCookieOptions);
+    res.clearCookie("refresh_token", clearRefreshCookieOptions);
     res.json({ ok: true, message: "Contraseña actualizada correctamente" });
   } catch {
     res.status(400).json({ ok: false, error: "Código inválido o expirado" });
