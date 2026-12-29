@@ -3,8 +3,9 @@ import { Wallet } from "lucide-react";
 import { LoginForm } from "./components/LoginForm";
 import { RegisterForm } from "./components/RegisterForm";
 import { VerifyOtpForm } from "./components/VerifyOtpForm";
+import { ForgotPasswordForm } from "./components/ForgotPasswordForm";
 
-type AuthView = "login" | "register" | "verify";
+type AuthView = "login" | "register" | "verify" | "forgot";
 
 export function AuthPage() {
   const [view, setView] = useState<AuthView>("login");
@@ -22,11 +23,23 @@ export function AuthPage() {
             {view === "login" && "Ingresa a tu panel financiero"}
             {view === "register" && "Crea tu cuenta segura"}
             {view === "verify" && "Verifica tu correo electrónico"}
+            {view === "forgot" && "Restablece tu contraseña"}
           </p>
         </div>
 
         {view === "login" && (
-          <LoginForm onSwitchToRegister={() => setView("register")} />
+          <div className="space-y-3">
+            <LoginForm onSwitchToRegister={() => setView("register")} />
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => setView("forgot")}
+                className="text-xs font-medium text-teal-700 hover:text-teal-800 hover:underline transition"
+              >
+                ¿Olvidaste tu contraseña?
+              </button>
+            </div>
+          </div>
         )}
 
         {view === "register" && (
@@ -44,6 +57,10 @@ export function AuthPage() {
             email={pendingEmail}
             onVerified={() => setView("login")}
           />
+        )}
+
+        {view === "forgot" && (
+          <ForgotPasswordForm onBackToLogin={() => setView("login")} />
         )}
       </div>
     </div>

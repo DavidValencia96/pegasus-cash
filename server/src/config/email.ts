@@ -34,6 +34,7 @@ export async function sendOtpEmail({ to, code, purpose }: SendOtpEmailParams): P
   });
 
   if (error) {
+    console.error("Error de Resend:", error);
     throw new Error("No se pudo enviar el correo de verificación");
   }
 }

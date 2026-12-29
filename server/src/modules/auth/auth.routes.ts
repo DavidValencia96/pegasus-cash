@@ -37,7 +37,8 @@ authRouter.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
     }
 
     res.json({ ok: true, user });
-  } catch {
+  } catch (err) {
+    console.error("ERROR en /me:", err);
     res.status(500).json({ ok: false, error: "Error interno del servidor" });
   }
 });
@@ -57,6 +58,7 @@ authRouter.post("/register", async (req, res) => {
       res.status(409).json({ ok: false, error: "No se pudo completar el registro" });
       return;
     }
+    console.error("ERROR en /register:", err);
     res.status(500).json({ ok: false, error: "Error interno del servidor" });
   }
 });
@@ -165,7 +167,8 @@ authRouter.post("/forgot-password", async (req, res) => {
   try {
     await requestPasswordReset(parsed.data.email);
     res.json({ ok: true, message: "Si el correo existe, recibirás un código OTP" });
-  } catch {
+  } catch (err) {
+    console.error("ERROR en /forgot-password:", err);
     res.status(500).json({ ok: false, error: "Error interno del servidor" });
   }
 });
