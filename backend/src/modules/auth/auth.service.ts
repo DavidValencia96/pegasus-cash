@@ -126,3 +126,131 @@ export async function loginUser(input: {
     user: { id: user.id, email: user.email, fullName: user.full_name, role: user.role }
   };
 }
+
+interface SessionRow extends RowDataPacket {
+  id: string;
+  user_id: string;
+  expires_at: Date;
+  revoked_at: Date | null;
+  role: "user" | "admin";
+  email: string;
+  full_name: string;
+}
+
+export async function rotateRefreshToken(input: {
+  refreshToken: string;
+  userAgent: string;
+  ipAddress: string;
+}) {
+  const tokenHash = hashSecret(input.refreshToken);
+  const [rows] = await pool.query<SessionRow[]>(
+    `SELECT s.id, s.user_id, s.expires_at, s.revoked_at, u.role, u.email, u.full_name
+     FROM sessions s
+     INNER JOIN users u ON u.id = s.user_id
+     WHERE s.refresh_token_hash = ? AND u.deleted_at IS NULL
+     LIMIT 1`,
+    [tokenHash]
+  );
+
+  const session = rows[0];
+  if (!session) throw new Error("INVALID_REFRESH");
+
+  // Si alguien intenta reusar un token ya revocado, revocamos TODAS las sesiones del usuario
+  if (session.revoked_at) {
+    await pool.query("UPDATE sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL", [
+      session.user_id
+    ]);
+    throw new Error("TOKEN_REUSE_DETECTED");
+  }
+
+  if (new Date(session.expires_at) < new Date()) {
+    throw new Error("INVALID_REFRESH");
+  }
+
+  // Revocar la sesión anterior
+  await pool.query("UPDATE sessions SET revoked_at = NOW() WHERE id = ?", [session.id]);
+
+  // Emitir nuevo par de tokens
+  const accessToken = jwt.sign(
+    { sub: session.user_id, role: session.role },
+    env.JWT_ACCESS_SECRET,
+    { expiresIn: "15m" }
+  );
+  const newRefreshToken = crypto.randomBytes(48).toString("hex");
+  const newRefreshHash = hashSecret(newRefreshToken);
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+  await pool.query(
+    `INSERT INTO sessions (id, user_id, refresh_token_hash, user_agent, ip_address, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [crypto.randomUUID(), session.user_id, newRefreshHash, input.userAgent.slice(0, 255), input.ipAddress, expiresAt]
+  );
+
+  return {
+    accessToken,
+    refreshToken: newRefreshToken,
+    user: { id: session.user_id, email: session.email, fullName: session.full_name, role: session.role }
+  };
+}
+
+export async function logoutSession(refreshToken?: string) {
+  if (!refreshToken) return;
+  const tokenHash = hashSecret(refreshToken);
+  await pool.query("UPDATE sessions SET revoked_at = NOW() WHERE refresh_token_hash = ?", [tokenHash]);
+}
+
+export async function requestPasswordReset(email: string) {
+  const [users] = await pool.query<UserRow[]>(
+    "SELECT id, email FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1",
+    [email]
+  );
+  const user = users[0];
+  // No revelamos si el correo existe o no
+  if (!user) return;
+
+  const otp = generateNumericOtp();
+  const otpHash = hashSecret(otp);
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+  await pool.query(
+    `INSERT INTO otp_codes (id, user_id, code_hash, purpose, expires_at)
+     VALUES (?, ?, ?, 'reset_password', ?)`,
+    [crypto.randomUUID(), user.id, otpHash, expiresAt]
+  );
+
+  await sendOtpEmail({ to: user.email, code: otp, purpose: "Recuperación de contraseña" });
+}
+
+export async function resetPasswordWithOtp(input: { email: string; code: string; newPassword: string }) {
+  const [users] = await pool.query<UserRow[]>(
+    "SELECT id FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1",
+    [input.email]
+  );
+  const user = users[0];
+  if (!user) throw new Error("INVALID_OTP");
+
+  const [otps] = await pool.query<OtpRow[]>(
+    `SELECT id, user_id, code_hash, attempts, expires_at
+     FROM otp_codes
+     WHERE user_id = ? AND purpose = 'reset_password' AND used_at IS NULL
+     ORDER BY created_at DESC LIMIT 1`,
+    [user.id]
+  );
+  const otp = otps[0];
+  if (!otp || otp.attempts >= 3 || new Date(otp.expires_at) < new Date()) {
+    throw new Error("INVALID_OTP");
+  }
+
+  const candidateHash = hashSecret(input.code);
+  if (!safeCompareHex(candidateHash, otp.code_hash)) {
+    await pool.query("UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?", [otp.id]);
+    throw new Error("INVALID_OTP");
+  }
+
+  const newHash = await argon2.hash(input.newPassword, { type: argon2.argon2id });
+
+  await pool.query("UPDATE otp_codes SET used_at = NOW() WHERE id = ?", [otp.id]);
+  await pool.query("UPDATE users SET password_hash = ? WHERE id = ?", [newHash, user.id]);
+  // Por seguridad, revocar todas las sesiones activas
+  await pool.query("UPDATE sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL", [user.id]);
+}

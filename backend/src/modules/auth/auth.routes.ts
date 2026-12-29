@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { env } from "../../config/env.js";
-import { registerSchema, verifyEmailSchema, loginSchema } from "./auth.schema.js";
-import { registerUser, verifyEmailOtp, loginUser } from "./auth.service.js";
+import { registerSchema, verifyEmailSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema } from "./auth.schema.js";
+import { registerUser, verifyEmailOtp, loginUser,  rotateRefreshToken,  logoutSession,  requestPasswordReset,  resetPasswordWithOtp } from "./auth.service.js";
 
 export const authRouter = Router();
 
@@ -75,5 +75,78 @@ authRouter.post("/login", async (req, res) => {
       return;
     }
     res.status(401).json({ ok: false, error: "Correo o contraseña incorrectos" });
+  }
+});
+
+authRouter.post("/refresh", async (req, res) => {
+  const token = req.cookies?.refresh_token as string | undefined;
+  if (!token) {
+    res.status(401).json({ ok: false, error: "Sesión expirada" });
+    return;
+  }
+  try {
+    const result = await rotateRefreshToken({
+      refreshToken: token,
+      userAgent: req.get("user-agent") ?? "",
+      ipAddress: req.ip ?? ""
+    });
+
+    res.cookie("access_token", result.accessToken, {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: "lax",
+      maxAge: 15 * 60 * 1000
+    });
+    res.cookie("refresh_token", result.refreshToken, {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: "lax",
+      path: "/api/auth/refresh",
+      maxAge: 7 * 24 * 60 * 60 * 1000
+    });
+
+    res.json({ ok: true, user: result.user });
+  } catch {
+    res.clearCookie("access_token");
+    res.clearCookie("refresh_token", { path: "/api/auth/refresh" });
+    res.status(401).json({ ok: false, error: "Sesión inválida" });
+  }
+});
+
+authRouter.post("/logout", async (req, res) => {
+  const token = req.cookies?.refresh_token as string | undefined;
+  await logoutSession(token);
+  res.clearCookie("access_token");
+  res.clearCookie("refresh_token", { path: "/api/auth/refresh" });
+  res.json({ ok: true, message: "Sesión cerrada" });
+});
+
+authRouter.post("/forgot-password", async (req, res) => {
+  const parsed = forgotPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: "Correo inválido" });
+    return;
+  }
+  try {
+    await requestPasswordReset(parsed.data.email);
+    res.json({ ok: true, message: "Si el correo existe, recibirás un código OTP" });
+  } catch {
+    res.status(500).json({ ok: false, error: "Error interno del servidor" });
+  }
+});
+
+authRouter.post("/reset-password", async (req, res) => {
+  const parsed = resetPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: "Datos inválidos" });
+    return;
+  }
+  try {
+    await resetPasswordWithOtp(parsed.data);
+    res.clearCookie("access_token");
+    res.clearCookie("refresh_token", { path: "/api/auth/refresh" });
+    res.json({ ok: true, message: "Contraseña actualizada correctamente" });
+  } catch {
+    res.status(400).json({ ok: false, error: "Código inválido o expirado" });
   }
 });
