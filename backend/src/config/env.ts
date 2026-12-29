@@ -12,7 +12,9 @@ const envSchema = z.object({
   DB_NAME: z.string().min(1),
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),
-  OTP_PEPPER: z.string().min(16)
+  OTP_PEPPER: z.string().min(16),
+  RESEND_API_KEY: z.string().min(10).optional(),
+  EMAIL_FROM: z.string().email().default("onboarding@resend.dev")
 });
 
 const parsed = envSchema.safeParse(process.env);

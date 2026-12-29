@@ -2,9 +2,11 @@ import express from "express";
 import helmet from "helmet";
 import cors from "cors";
 import cookieParser from "cookie-parser";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import { env } from "./config/env.js";
 import { pool } from "./config/db.js";
+import { authRouter } from "./modules/auth/auth.routes.js";
+
 
 const app = express();
 
@@ -13,6 +15,7 @@ app.use(cors({ origin: env.FRONTEND_URL, credentials: true }));
 app.use(cookieParser());
 app.use(express.json({ limit: "1mb" }));
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100 }));
+
 
 app.use((_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
@@ -32,3 +35,5 @@ app.get("/api/health", async (_req, res) => {
 app.listen(env.PORT, () => {
   console.log(`API pegasus-cash corriendo en http://localhost:${env.PORT}`);
 });
+
+app.use("/api/auth", authRouter);
