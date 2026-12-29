@@ -6,6 +6,7 @@ import { Sidebar, type NavTab } from "./components/Sidebar";
 import { CategoriesPage } from "./modules/categories/CategoriesPage";
 import { TransactionsPage } from "./modules/transactions/TransactionsPage";
 import { DashboardPage } from "./modules/dashboard/DashboardPage";
+import { DebtsPage } from "./modules/debts/DebtsPage";
 
 function AppShell() {
   const { user } = useAuth();
@@ -38,9 +39,7 @@ function AppShell() {
           {activeTab === "dashboard" && <DashboardPage />}
           {activeTab === "categories" && <CategoriesPage />}
           {activeTab === "transactions" && <TransactionsPage />}
-          {activeTab === "debts" && (
-            <p className="text-slate-600">Siguiente paso: Deudas.</p>
-          )}
+          {activeTab === "debts" && <DebtsPage />}
         </main>
       </div>
     </div>
