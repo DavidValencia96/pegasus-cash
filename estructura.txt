@@ -1,0 +1,158 @@
+﻿Estructura del proyecto: pegasus-cash
+
+|-- client
+|   |-- dist
+|   |   |-- assets
+|   |   |   |-- index-b0I6cd6v.js
+|   |   |   \-- index-CYsNZnAU.css
+|   |   |-- favicon.svg
+|   |   |-- icons.svg
+|   |   \-- index.html
+|   |-- public
+|   |   |-- favicon.svg
+|   |   \-- icons.svg
+|   |-- src
+|   |   |-- assets
+|   |   |   |-- hero.png
+|   |   |   |-- react.svg
+|   |   |   \-- vite.svg
+|   |   |-- components
+|   |   |   \-- Sidebar.tsx
+|   |   |-- context
+|   |   |   \-- AuthContext.tsx
+|   |   |-- lib
+|   |   |   \-- api.ts
+|   |   |-- modules
+|   |   |   |-- auth
+|   |   |   |   |-- components
+|   |   |   |   |   |-- ForgotPasswordForm.tsx
+|   |   |   |   |   |-- LoginForm.tsx
+|   |   |   |   |   |-- RegisterForm.tsx
+|   |   |   |   |   \-- VerifyOtpForm.tsx
+|   |   |   |   \-- AuthPage.tsx
+|   |   |   |-- categories
+|   |   |   |   |-- components
+|   |   |   |   |   |-- CategoryForm.tsx
+|   |   |   |   |   \-- CategoryList.tsx
+|   |   |   |   |-- CategoriesPage.tsx
+|   |   |   |   \-- types.ts
+|   |   |   |-- dashboard
+|   |   |   |   |-- components
+|   |   |   |   |   |-- ChartsSection.tsx
+|   |   |   |   |   \-- SummaryCards.tsx
+|   |   |   |   \-- DashboardPage.tsx
+|   |   |   |-- debts
+|   |   |   |   |-- components
+|   |   |   |   |   |-- DebtForm.tsx
+|   |   |   |   |   \-- DebtList.tsx
+|   |   |   |   |-- DebtsPage.tsx
+|   |   |   |   \-- types.ts
+|   |   |   |-- profile
+|   |   |   |   |-- components
+|   |   |   |   |   |-- LoginHistoryTable.tsx
+|   |   |   |   |   |-- PasswordCard.tsx
+|   |   |   |   |   \-- PersonalInfoCard.tsx
+|   |   |   |   |-- ProfilePage.tsx
+|   |   |   |   \-- types.ts
+|   |   |   \-- transactions
+|   |   |       |-- components
+|   |   |       |   |-- TransactionFilters.tsx
+|   |   |       |   |-- TransactionForm.tsx
+|   |   |       |   \-- TransactionTable.tsx
+|   |   |       |-- TransactionsPage.tsx
+|   |   |       \-- types.ts
+|   |   |-- App.css
+|   |   |-- App.tsx
+|   |   |-- index.css
+|   |   \-- main.tsx
+|   |-- .gitignore
+|   |-- eslint.config.js
+|   |-- index.html
+|   |-- package.json
+|   |-- package-lock.json
+|   |-- README.md
+|   |-- tsconfig.app.json
+|   |-- tsconfig.json
+|   |-- tsconfig.node.json
+|   \-- vite.config.ts
+|-- server
+|   |-- dist
+|   |   |-- config
+|   |   |   |-- db.js
+|   |   |   |-- email.js
+|   |   |   \-- env.js
+|   |   |-- middlewares
+|   |   |   |-- requireAuth.js
+|   |   |   \-- requireRole.js
+|   |   |-- modules
+|   |   |   |-- auth
+|   |   |   |   |-- auth.routes.js
+|   |   |   |   |-- auth.schema.js
+|   |   |   |   \-- auth.service.js
+|   |   |   |-- categories
+|   |   |   |   |-- categories.routes.js
+|   |   |   |   |-- categories.schema.js
+|   |   |   |   \-- categories.service.js
+|   |   |   |-- debts
+|   |   |   |   |-- debts.routes.js
+|   |   |   |   |-- debts.schema.js
+|   |   |   |   \-- debts.service.js
+|   |   |   |-- profile
+|   |   |   |   \-- profile.schema.js
+|   |   |   |-- transactions
+|   |   |   |   |-- transactions.routes.js
+|   |   |   |   |-- transactions.schema.js
+|   |   |   |   \-- transactions.service.js
+|   |   |   \-- whatsapp
+|   |   |       |-- whatsapp.routes.js
+|   |   |       \-- whatsapp.service.js
+|   |   |-- utils
+|   |   |   |-- crypto.js
+|   |   |   \-- requestMeta.js
+|   |   \-- index.js
+|   |-- src
+|   |   |-- config
+|   |   |   |-- db.ts
+|   |   |   |-- email.ts
+|   |   |   \-- env.ts
+|   |   |-- middlewares
+|   |   |   |-- requireAuth.ts
+|   |   |   \-- requireRole.ts
+|   |   |-- modules
+|   |   |   |-- auth
+|   |   |   |   |-- auth.routes.ts
+|   |   |   |   |-- auth.schema.ts
+|   |   |   |   \-- auth.service.ts
+|   |   |   |-- categories
+|   |   |   |   |-- categories.routes.ts
+|   |   |   |   |-- categories.schema.ts
+|   |   |   |   \-- categories.service.ts
+|   |   |   |-- debts
+|   |   |   |   |-- debts.routes.ts
+|   |   |   |   |-- debts.schema.ts
+|   |   |   |   \-- debts.service.ts
+|   |   |   |-- profile
+|   |   |   |   |-- loginHistory.service.ts
+|   |   |   |   |-- profile.routes.ts
+|   |   |   |   |-- profile.schema.ts
+|   |   |   |   \-- profile.service.ts
+|   |   |   |-- transactions
+|   |   |   |   |-- transactions.routes.ts
+|   |   |   |   |-- transactions.schema.ts
+|   |   |   |   \-- transactions.service.ts
+|   |   |   \-- whatsapp
+|   |   |       |-- whatsapp.routes.ts
+|   |   |       \-- whatsapp.service.ts
+|   |   |-- utils
+|   |   |   |-- crypto.ts
+|   |   |   \-- requestMeta.ts
+|   |   \-- index.ts
+|   |-- .env
+|   |-- .env.example
+|   |-- package.json
+|   |-- package-lock.json
+|   \-- tsconfig.json
+|-- .gitignore
+|-- db.sql
+|-- estructura.txt
+\-- README.md

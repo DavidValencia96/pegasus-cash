@@ -24,6 +24,11 @@ interface OtpRow extends RowDataPacket {
   expires_at: Date;
 }
 
+export interface LoginAuditContext {
+  userId: string;
+  status: "Exitoso" | "Fallido";
+}
+
 export async function registerUser(input: { fullName: string; email: string; password: string }) {
   const [existing] = await pool.query<UserRow[]>(
     "SELECT id FROM users WHERE email = ? LIMIT 1",
@@ -91,6 +96,7 @@ export async function loginUser(input: {
   password: string;
   userAgent: string;
   ipAddress: string;
+  onAudit?: (audit: LoginAuditContext) => Promise<void> | void;
 }) {
   const [users] = await pool.query<UserRow[]>(
     `SELECT id, email, password_hash, full_name, role, is_email_verified
@@ -101,8 +107,14 @@ export async function loginUser(input: {
   if (!user || !user.password_hash) throw new Error("INVALID_CREDENTIALS");
 
   const valid = await argon2.verify(user.password_hash, input.password);
-  if (!valid) throw new Error("INVALID_CREDENTIALS");
-  if (!user.is_email_verified) throw new Error("EMAIL_NOT_VERIFIED");
+  if (!valid) {
+    await input.onAudit?.({ userId: user.id, status: "Fallido" });
+    throw new Error("INVALID_CREDENTIALS");
+  }
+  if (!user.is_email_verified) {
+    await input.onAudit?.({ userId: user.id, status: "Fallido" });
+    throw new Error("EMAIL_NOT_VERIFIED");
+  }
 
   const accessToken = jwt.sign(
     { sub: user.id, role: user.role },
@@ -119,6 +131,8 @@ export async function loginUser(input: {
      VALUES (?, ?, ?, ?, ?, ?)`,
     [crypto.randomUUID(), user.id, refreshHash, input.userAgent.slice(0, 255), input.ipAddress, expiresAt]
   );
+
+  await input.onAudit?.({ userId: user.id, status: "Exitoso" });
 
   return {
     accessToken,
@@ -155,7 +169,6 @@ export async function rotateRefreshToken(input: {
   const session = rows[0];
   if (!session) throw new Error("INVALID_REFRESH");
 
-  // Si alguien intenta reusar un token ya revocado, revocamos TODAS las sesiones del usuario
   if (session.revoked_at) {
     await pool.query("UPDATE sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL", [
       session.user_id
@@ -167,10 +180,8 @@ export async function rotateRefreshToken(input: {
     throw new Error("INVALID_REFRESH");
   }
 
-  // Revocar la sesión anterior
   await pool.query("UPDATE sessions SET revoked_at = NOW() WHERE id = ?", [session.id]);
 
-  // Emitir nuevo par de tokens
   const accessToken = jwt.sign(
     { sub: session.user_id, role: session.role },
     env.JWT_ACCESS_SECRET,
@@ -205,7 +216,6 @@ export async function requestPasswordReset(email: string) {
     [email]
   );
   const user = users[0];
-  // No revelamos si el correo existe o no
   if (!user) return;
 
   const otp = generateNumericOtp();
@@ -251,7 +261,6 @@ export async function resetPasswordWithOtp(input: { email: string; code: string;
 
   await pool.query("UPDATE otp_codes SET used_at = NOW() WHERE id = ?", [otp.id]);
   await pool.query("UPDATE users SET password_hash = ? WHERE id = ?", [newHash, user.id]);
-  // Por seguridad, revocar todas las sesiones activas
   await pool.query("UPDATE sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL", [user.id]);
 }
 

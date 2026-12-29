@@ -3,13 +3,14 @@ import {
   ArrowLeftRight,
   Tags,
   CreditCard,
+  ShieldCheck,
   LogOut,
   Wallet,
   X
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
-export type NavTab = "dashboard" | "transactions" | "categories" | "debts";
+export type NavTab = "dashboard" | "transactions" | "categories" | "debts" | "profile";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -22,7 +23,8 @@ const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] = 
   { id: "dashboard", label: "Resumen", icon: LayoutDashboard },
   { id: "transactions", label: "Movimientos", icon: ArrowLeftRight },
   { id: "categories", label: "Categorías", icon: Tags },
-  { id: "debts", label: "Deudas", icon: CreditCard }
+  { id: "debts", label: "Deudas", icon: CreditCard },
+  { id: "profile", label: "Perfil & Seguridad", icon: ShieldCheck }
 ];
 
 export function Sidebar({ activeTab, onSelectTab, isOpen, onClose }: SidebarProps) {
@@ -79,10 +81,17 @@ export function Sidebar({ activeTab, onSelectTab, isOpen, onClose }: SidebarProp
         </nav>
 
         <div className="p-4 border-t border-slate-100">
-          <div className="mb-3 px-2">
+          <button
+            type="button"
+            onClick={() => {
+              onSelectTab("profile");
+              onClose();
+            }}
+            className="mb-3 w-full px-2 py-1.5 rounded-lg text-left hover:bg-slate-50 transition"
+          >
             <p className="text-sm font-medium text-slate-800 truncate">{user?.fullName}</p>
             <p className="text-xs text-slate-500 truncate">{user?.email}</p>
-          </div>
+          </button>
           <button
             onClick={() => void logout()}
             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg transition"

@@ -7,6 +7,7 @@ import { CategoriesPage } from "./modules/categories/CategoriesPage";
 import { TransactionsPage } from "./modules/transactions/TransactionsPage";
 import { DashboardPage } from "./modules/dashboard/DashboardPage";
 import { DebtsPage } from "./modules/debts/DebtsPage";
+import { ProfilePage } from "./modules/profile/ProfilePage";
 
 function AppShell() {
   const { user, checkingSession } = useAuth();
@@ -48,6 +49,7 @@ function AppShell() {
           {activeTab === "categories" && <CategoriesPage />}
           {activeTab === "transactions" && <TransactionsPage />}
           {activeTab === "debts" && <DebtsPage />}
+          {activeTab === "profile" && <ProfilePage />}
         </main>
       </div>
     </div>
