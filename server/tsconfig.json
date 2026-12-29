@@ -11,6 +11,6 @@
     "resolveJsonModule": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*"],
+  "include": ["src/**/*", "../client/src/modules/profile/types.ts"],
   "exclude": ["node_modules", "dist"]
 }

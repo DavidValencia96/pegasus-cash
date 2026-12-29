@@ -111,3 +111,16 @@ CREATE TABLE audit_logs (
     INDEX idx_audit_user (user_id, created_at),
     CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS login_history (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    ip_address VARCHAR(45) NOT NULL,
+    user_agent TEXT,
+    device_info VARCHAR(100),
+    location VARCHAR(100) DEFAULT 'Desconocida',
+    status ENUM('Exitoso', 'Fallido') NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_user_login (user_id, created_at DESC)
+);

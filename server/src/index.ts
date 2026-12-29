@@ -10,8 +10,11 @@ import { categoriesRouter } from "./modules/categories/categories.routes.js";
 import { transactionsRouter } from "./modules/transactions/transactions.routes.js";
 import { debtsRouter } from "./modules/debts/debts.routes.js";
 import { whatsappRouter } from "./modules/whatsapp/whatsapp.routes.js";
+import { profileRouter } from "./modules/profile/profile.routes.js";
 
 const app = express();
+
+app.set("trust proxy", 1);
 
 app.use(helmet());
 app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
@@ -38,6 +41,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/categories", categoriesRouter);
 app.use("/api/transactions", transactionsRouter);
 app.use("/api/debts", debtsRouter);
+app.use("/api/profile", profileRouter);
 app.use("/api/webhooks/whatsapp", whatsappRouter);
 
 app.listen(env.PORT, () => {

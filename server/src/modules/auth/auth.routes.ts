@@ -1,6 +1,7 @@
 import { Router, type CookieOptions } from "express";
 import { env } from "../../config/env.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middlewares/requireAuth.js";
+import { extractClientIp, recordLoginAttempt } from "../profile/loginHistory.service.js";
 import {
   registerSchema,
   verifyEmailSchema,
@@ -114,11 +115,18 @@ authRouter.post("/login", async (req, res) => {
     res.status(400).json({ ok: false, error: "Credenciales inválidas" });
     return;
   }
+
+  const ipAddress = extractClientIp(req, req.ip ?? "");
+  const userAgent = req.get("user-agent") ?? "";
+
   try {
     const result = await loginUser({
       ...parsed.data,
-      userAgent: req.get("user-agent") ?? "",
-      ipAddress: req.ip ?? ""
+      userAgent,
+      ipAddress,
+      onAudit: async ({ userId, status }) => {
+        await recordLoginAttempt({ userId, req, status });
+      }
     });
 
     res.cookie("access_token", result.accessToken, accessCookieOptions);
@@ -145,7 +153,7 @@ authRouter.post("/refresh", async (req, res) => {
     const result = await rotateRefreshToken({
       refreshToken: token,
       userAgent: req.get("user-agent") ?? "",
-      ipAddress: req.ip ?? ""
+      ipAddress: extractClientIp(req, req.ip ?? "")
     });
 
     res.cookie("access_token", result.accessToken, accessCookieOptions);

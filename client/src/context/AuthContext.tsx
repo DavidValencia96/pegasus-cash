@@ -21,6 +21,7 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   register: (fullName: string, email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   verifyEmail: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
+  refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -29,6 +30,15 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+
+  const refreshUser = useCallback(async () => {
+    const res = await apiRequest<AuthUser>("/api/auth/me");
+    if (res.ok && res.user) {
+      setUser(res.user);
+    } else if (res.ok && res.data) {
+      setUser(res.data);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -83,7 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, checkingSession, login, register, verifyEmail, logout }}
+      value={{ user, checkingSession, login, register, verifyEmail, refreshUser, logout }}
     >
       {children}
     </AuthContext.Provider>
