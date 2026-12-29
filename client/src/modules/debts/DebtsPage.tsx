@@ -35,11 +35,26 @@ export function DebtsPage() {
     }
   }
 
+  async function handleAddPayment(debt: Debt, amount: number) {
+    const newPaidAmount = Number(debt.paid_amount) + amount;
+    const res = await apiRequest<Debt>(`/api/debts/${debt.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ paidAmount: newPaidAmount })
+    });
+
+    if (!res.ok || !res.data) {
+      return { ok: false, error: res.error ?? "No se pudo registrar el abono" };
+    }
+
+    setDebts((prev) => prev.map((item) => (item.id === debt.id ? res.data! : item)));
+    return { ok: true };
+  }
+
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-bold text-slate-900">Deudas</h1>
-        <p className="text-sm text-slate-500">Haz seguimiento a tus saldos y fechas de vencimiento.</p>
+        <p className="text-sm text-slate-500">Haz seguimiento a tus saldos, abonos y fechas de vencimiento.</p>
       </div>
 
       <DebtForm onCreated={(created) => setDebts((prev) => [created, ...prev])} />
@@ -51,7 +66,11 @@ export function DebtsPage() {
           <Loader2 className="w-6 h-6 animate-spin" />
         </div>
       ) : (
-        <DebtList items={debts} onDelete={(id) => void handleDelete(id)} />
+        <DebtList
+          items={debts}
+          onDelete={(id) => void handleDelete(id)}
+          onAddPayment={handleAddPayment}
+        />
       )}
     </div>
   );

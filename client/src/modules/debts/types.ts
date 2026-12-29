@@ -8,6 +8,7 @@ export interface Debt {
   total_amount: string;
   paid_amount: string;
   due_date: string | null;
-  status: "pendiente" | "en_progreso" | "pagada" | "vencida";
+  status: "pendiente" | "parcial" | "pagada";
+  notes: string | null;
   created_at: string;
 }
