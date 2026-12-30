@@ -14,6 +14,9 @@ function buildUrl(path: string): string {
   }
 
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  if (!API_BASE_URL) {
+    return normalizedPath;
+  }
   return `${API_BASE_URL}${normalizedPath}`;
 }
 
@@ -22,13 +25,17 @@ export async function apiRequest<T>(
   options: RequestInit = {}
 ): Promise<ApiResponse<T>> {
   try {
+    const hasBody = options.body !== undefined && options.body !== null;
+    const headers = new Headers(options.headers ?? {});
+
+    if (hasBody && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+
     const res = await fetch(buildUrl(path), {
       ...options,
       credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-        ...(options.headers ?? {})
-      }
+      headers
     });
 
     const payload = (await res.json().catch(() => ({
