@@ -1,3 +1,4 @@
+import { Wallet } from "lucide-react";
 import { formatMoney } from "../../../lib/formatMoney";
 import type {
   CurrencyCode,
@@ -16,6 +17,7 @@ interface TransactionFiltersProps {
   incomeTotal: number;
   expenseTotal: number;
   currency?: CurrencyCode;
+  onGoToDebts?: () => void;
 }
 
 export function TransactionFilters({
@@ -27,7 +29,8 @@ export function TransactionFilters({
   onChangeDateRange,
   incomeTotal,
   expenseTotal,
-  currency = "COP"
+  currency = "COP",
+  onGoToDebts
 }: TransactionFiltersProps) {
   const net = incomeTotal - expenseTotal;
 
@@ -37,8 +40,26 @@ export function TransactionFilters({
     { value: "gasto", label: "Gastos" }
   ];
 
+  const quickChips: { label: string; active: boolean; onClick: () => void }[] = [
+    {
+      label: "Este mes",
+      active: period === "this_month",
+      onClick: () => onChangePeriod("this_month")
+    },
+    {
+      label: "Últimos 30 días",
+      active: period === "30d",
+      onClick: () => onChangePeriod("30d")
+    },
+    {
+      label: "Rango fechas",
+      active: period === "custom",
+      onClick: () => onChangePeriod("custom")
+    }
+  ];
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
           {options.map((opt) => (
@@ -77,9 +98,7 @@ export function TransactionFilters({
                 type="date"
                 value={dateRange.from}
                 max={dateRange.to || undefined}
-                onChange={(e) =>
-                  onChangeDateRange({ ...dateRange, from: e.target.value })
-                }
+                onChange={(e) => onChangeDateRange({ ...dateRange, from: e.target.value })}
                 className="rounded border border-slate-200 px-2 py-1 text-xs text-slate-800 focus:border-teal-600 focus:outline-none"
               />
             </label>
@@ -90,9 +109,7 @@ export function TransactionFilters({
                 type="date"
                 value={dateRange.to}
                 min={dateRange.from || undefined}
-                onChange={(e) =>
-                  onChangeDateRange({ ...dateRange, to: e.target.value })
-                }
+                onChange={(e) => onChangeDateRange({ ...dateRange, to: e.target.value })}
                 className="rounded border border-slate-200 px-2 py-1 text-xs text-slate-800 focus:border-teal-600 focus:outline-none"
               />
             </label>
@@ -107,6 +124,34 @@ export function TransactionFilters({
               </button>
             )}
           </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {quickChips.map((chip) => (
+          <button
+            key={chip.label}
+            type="button"
+            onClick={chip.onClick}
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+              chip.active
+                ? "border-teal-700 bg-teal-50 text-teal-800"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            {chip.label}
+          </button>
+        ))}
+
+        {onGoToDebts && (
+          <button
+            type="button"
+            onClick={onGoToDebts}
+            className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-[11px] font-medium text-amber-900 transition hover:bg-amber-100"
+          >
+            <Wallet className="h-3 w-3" />
+            Ver Deudas
+          </button>
         )}
       </div>
 

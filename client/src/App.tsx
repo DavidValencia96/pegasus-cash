@@ -9,11 +9,70 @@ import { DashboardPage } from "./modules/dashboard/DashboardPage";
 import { DebtsPage } from "./modules/debts/DebtsPage";
 import { ProfilePage } from "./modules/profile/ProfilePage";
 
+const VALID_TABS: NavTab[] = ["dashboard", "transactions", "categories", "debts", "profile"];
+
+function parseTabFromHash(): NavTab | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.location.hash.replace(/^#\/?/, "").trim().toLowerCase();
+  return VALID_TABS.includes(raw as NavTab) ? (raw as NavTab) : null;
+}
+
+function clearTransactionQueryParams(): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  const filterKeys = ["type", "period", "from", "to"];
+  let changed = false;
+  for (const key of filterKeys) {
+    if (url.searchParams.has(key)) {
+      url.searchParams.delete(key);
+      changed = true;
+    }
+  }
+  if (url.hash) {
+    url.hash = "";
+    changed = true;
+  }
+  if (changed) {
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  }
+}
+
 function AppShell() {
   const { user, checkingSession } = useAuth();
   const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [quickOpenSignal, setQuickOpenSignal] = useState(0);
+
+  function handleSelectTab(nextTab: NavTab) {
+    setActiveTab(nextTab);
+    if (nextTab !== "transactions") {
+      clearTransactionQueryParams();
+    }
+  }
+
+  useEffect(() => {
+    function onNavigateEvent(event: Event) {
+      const customEvent = event as CustomEvent<{ tab?: NavTab }>;
+      const nextTab = customEvent.detail?.tab;
+      if (nextTab && VALID_TABS.includes(nextTab)) {
+        handleSelectTab(nextTab);
+      }
+    }
+
+    function onHashChange() {
+      const hashTab = parseTabFromHash();
+      if (hashTab) {
+        handleSelectTab(hashTab);
+      }
+    }
+
+    window.addEventListener("pegasus:navigate", onNavigateEvent);
+    window.addEventListener("hashchange", onHashChange);
+    return () => {
+      window.removeEventListener("pegasus:navigate", onNavigateEvent);
+      window.removeEventListener("hashchange", onHashChange);
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -33,7 +92,7 @@ function AppShell() {
 
       e.preventDefault();
       if (activeTab !== "dashboard" && activeTab !== "transactions") {
-        setActiveTab("transactions");
+        handleSelectTab("transactions");
       }
       setQuickOpenSignal((prev) => prev + 1);
     }
@@ -56,7 +115,7 @@ function AppShell() {
     <div className="min-h-screen lg:h-dvh lg:overflow-hidden bg-slate-50 flex">
       <Sidebar
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
@@ -75,7 +134,12 @@ function AppShell() {
         <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
           {activeTab === "dashboard" && <DashboardPage quickOpenSignal={quickOpenSignal} />}
           {activeTab === "categories" && <CategoriesPage />}
-          {activeTab === "transactions" && <TransactionsPage quickOpenSignal={quickOpenSignal} />}
+          {activeTab === "transactions" && (
+            <TransactionsPage
+              quickOpenSignal={quickOpenSignal}
+              onNavigateTab={handleSelectTab}
+            />
+          )}
           {activeTab === "debts" && <DebtsPage />}
           {activeTab === "profile" && <ProfilePage />}
         </main>

@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
-import { apiRequest } from "../../lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { ShieldAlert } from "lucide-react";
+import { apiRequest, invalidateApiCache } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { ErrorBanner } from "../../components/FeedbackStates";
 import { LoginHistoryTable } from "./components/LoginHistoryTable";
 import { PasswordCard } from "./components/PasswordCard";
 import { PersonalInfoCard } from "./components/PersonalInfoCard";
@@ -13,9 +15,18 @@ interface LoginHistoryResponse {
   hasMore: boolean;
 }
 
-function unwrapData<T>(res: { ok: boolean; data?: T; error?: string } & Record<string, unknown>): T {
+function unwrapData<T>(res: {
+  ok: boolean;
+  data?: T;
+  error?: string;
+  requestId?: string;
+} & Record<string, unknown>): T {
   if (!res.ok) {
-    throw new Error(res.error ?? "Error en la solicitud");
+    const err = new Error(res.error ?? "Error en la solicitud") as Error & {
+      requestId?: string;
+    };
+    err.requestId = res.requestId;
+    throw err;
   }
   if (res.data !== undefined) {
     return res.data;
@@ -31,36 +42,50 @@ export function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorRequestId, setErrorRequestId] = useState<string | undefined>(undefined);
+
+  const loadProfile = useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) invalidateApiCache("/api/");
+    setLoading(true);
+    setError(null);
+    setErrorRequestId(undefined);
+
+    try {
+      const [profileRes, historyRes] = await Promise.all([
+        apiRequest<UserProfile>("/api/profile", {
+          cache: forceRefresh ? "no-store" : "default"
+        }),
+        apiRequest<LoginHistoryResponse>(
+          `/api/profile/logins?limit=${PAGE_SIZE}&offset=0`,
+          { cache: forceRefresh ? "no-store" : "default" }
+        )
+      ]);
+
+      const profileData = unwrapData<UserProfile>(profileRes as never);
+      const historyData = unwrapData<LoginHistoryResponse>(historyRes as never);
+
+      setProfile(profileData);
+      setLogins(historyData.items ?? []);
+      setHasMore(Boolean(historyData.hasMore));
+    } catch (err: unknown) {
+      const typedErr = err as Error & { requestId?: string };
+      setError(typedErr.message || "No se pudo cargar el perfil");
+      setErrorRequestId(typedErr.requestId);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
-
-    Promise.all([
-      apiRequest<UserProfile>("/api/profile"),
-      apiRequest<LoginHistoryResponse>(`/api/profile/logins?limit=${PAGE_SIZE}&offset=0`),
-    ])
-      .then(([profileRes, historyRes]) => {
-        if (!active) return;
-        const profileData = unwrapData<UserProfile>(profileRes as never);
-        const historyData = unwrapData<LoginHistoryResponse>(historyRes as never);
-
-        setProfile(profileData);
-        setLogins(historyData.items ?? []);
-        setHasMore(Boolean(historyData.hasMore));
-        setError(null);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : "No se pudo cargar el perfil");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
+    void (async () => {
+      await loadProfile(false);
+      if (!active) return;
+    })();
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadProfile]);
 
   const handleSaveProfile = async (payload: {
     full_name: string;
@@ -69,9 +94,10 @@ export function ProfilePage() {
   }) => {
     const res = await apiRequest<UserProfile>("/api/profile", {
       method: "PUT",
-      body: JSON.stringify(payload),
+      body: JSON.stringify(payload)
     });
     const updated = unwrapData<UserProfile>(res as never);
+    invalidateApiCache("/api/");
     setProfile(updated);
     await refreshUser();
   };
@@ -83,9 +109,10 @@ export function ProfilePage() {
   }) => {
     const res = await apiRequest<{ message?: string }>("/api/profile/password", {
       method: "PUT",
-      body: JSON.stringify(payload),
+      body: JSON.stringify(payload)
     });
     unwrapData(res as never);
+    invalidateApiCache("/api/");
   };
 
   const handleLoadMore = async () => {
@@ -108,9 +135,12 @@ export function ProfilePage() {
 
   if (error || !profile) {
     return (
-      <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-        {error || "No se encontró el perfil del usuario."}
-      </div>
+      <ErrorBanner
+        message={error || "No se encontró el perfil del usuario."}
+        requestId={errorRequestId}
+        retrying={loading}
+        onRetry={() => void loadProfile(true)}
+      />
     );
   }
 
@@ -157,6 +187,16 @@ export function ProfilePage() {
         <div>
           <PasswordCard onSubmit={handleUpdatePassword} />
         </div>
+      </div>
+
+      <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+        <p>
+          El cierre remoto de otras sesiones (con <span className="font-mono">sid</span> y{" "}
+          <span className="font-mono">last_seen_at</span>) aún no está expuesto en este perfil;
+          por ahora puedes cambiar tu contraseña si necesitas invalidar accesos pendientes en el
+          servidor.
+        </p>
       </div>
 
       <LoginHistoryTable
