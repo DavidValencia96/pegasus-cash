@@ -227,6 +227,7 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
         totalPendingDebt={summary.totalPendingDebt}
         currency={activeCurrency}
         totalsByCurrency={summary.totalsByCurrency}
+        showSecondaryCurrency={false}
       />
 
       <ChartsSection
