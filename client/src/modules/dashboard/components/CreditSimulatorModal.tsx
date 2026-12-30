@@ -1,26 +1,19 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { X, ShieldCheck, Loader2 } from "lucide-react";
 import { apiRequest } from "../../../lib/api";
+import { formatMoney } from "../../../lib/formatMoney";
 import type { Debt } from "../../debts/types";
+import type { CurrencyCode } from "../../transactions/types";
 
 interface CreditSimulatorModalProps {
   monthlyIncome: number;
   monthlyExpenses: number;
-  currency?: "COP" | "USD";
+  currency?: CurrencyCode;
   onClose: () => void;
   onDebtCreated?: (debt: Debt) => void;
 }
 
 type RateMode = "ea" | "mv";
-
-function formatMoney(amount: number, currency: "COP" | "USD") {
-  const formatted = new Intl.NumberFormat(currency === "COP" ? "es-CO" : "en-US", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: currency === "COP" ? 0 : 2
-  }).format(amount);
-  return formatted.replace(/\u00a0/g, " ");
-}
 
 export function CreditSimulatorModal({
   monthlyIncome,
@@ -29,8 +22,11 @@ export function CreditSimulatorModal({
   onClose,
   onDebtCreated
 }: CreditSimulatorModalProps) {
+  const defaultPrincipal = currency === "COP" ? "10000000" : "5000";
+  const defaultStep = currency === "COP" ? "1000" : "50";
+
   const [creditor, setCreditor] = useState("Crédito proyectado");
-  const [principal, setPrincipal] = useState("10000000");
+  const [principal, setPrincipal] = useState(defaultPrincipal);
   const [months, setMonths] = useState("24");
   const [rateMode, setRateMode] = useState<RateMode>("ea");
   const [rateInput, setRateInput] = useState("22");
@@ -106,13 +102,15 @@ export function CreditSimulatorModal({
 
     setSaving(true);
     setFeedback("");
+    const totalAmount =
+      currency === "COP" ? Math.round(calc.grandTotal) : Number(calc.grandTotal.toFixed(2));
     const res = await apiRequest<Debt>("/api/debts", {
       method: "POST",
       body: JSON.stringify({
         creditor: creditor.trim() || "Crédito simulado",
-        totalAmount: Math.round(calc.grandTotal),
+        totalAmount,
         paidAmount: 0,
-        notes: `Simulado ${calc.n}m · Cuota aprox ${formatMoney(calc.totalMonthlyInstallment, currency)}`
+        notes: `Simulado ${calc.n}m · Cuota aprox ${formatMoney(calc.totalMonthlyInstallment, currency)} ${currency}`
       })
     });
     setSaving(false);
@@ -133,7 +131,7 @@ export function CreditSimulatorModal({
           <div>
             <h3 className="text-base font-bold text-slate-900">Simulador de crédito futuro</h3>
             <p className="text-xs text-slate-500">
-              Calcula cuota, intereses, seguros opcionales y el impacto en tu flujo mensual.
+              Calcula cuota, intereses, seguros opcionales y el impacto en tu flujo mensual ({currency}).
             </p>
           </div>
           <button
@@ -162,7 +160,7 @@ export function CreditSimulatorModal({
               <input
                 type="number"
                 min={1}
-                step="1000"
+                step={defaultStep}
                 required
                 value={principal}
                 onChange={(e) => setPrincipal(e.target.value)}
@@ -244,7 +242,7 @@ export function CreditSimulatorModal({
                 <input
                   type="number"
                   min={0}
-                  step="1000"
+                  step={defaultStep}
                   value={unemploymentInsuranceMonthly}
                   onChange={(e) => setUnemploymentInsuranceMonthly(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums"
@@ -256,7 +254,7 @@ export function CreditSimulatorModal({
                 <input
                   type="number"
                   min={0}
-                  step="1000"
+                  step={defaultStep}
                   value={propertyInsuranceMonthly}
                   onChange={(e) => setPropertyInsuranceMonthly(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums"
@@ -276,7 +274,7 @@ export function CreditSimulatorModal({
               <strong className="text-sm font-bold tabular-nums text-teal-900">
                 {formatMoney(calc.totalMonthlyInstallment, currency)}
               </strong>
-              <span className="block text-[10px] text-slate-500 tabular-nums">
+              <span className="block text-[10px] tabular-nums text-slate-500">
                 Base {formatMoney(calc.baseInstallment, currency)} + seg.{" "}
                 {formatMoney(calc.insuranceMonthly, currency)}
               </span>

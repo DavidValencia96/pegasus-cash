@@ -3,29 +3,62 @@ import { Plus, Loader2, ArrowDownCircle, ArrowUpCircle } from "lucide-react";
 import { apiRequest } from "../../../lib/api";
 import type { Category } from "../../categories/types";
 import type { Transaction, TransactionType } from "../types";
+import type { CurrencyCode, QuickCapturePrefs } from "../hooks/useQuickCapturePrefs";
 
 interface TransactionFormProps {
   categories: Category[];
-  currency?: "COP" | "USD";
+  currency?: CurrencyCode;
+  prefs?: QuickCapturePrefs;
+  onPrefsChange?: (next: QuickCapturePrefs) => void;
   onCreated: (tx: Transaction) => void;
 }
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+function resolveCategoryForType(
+  categories: Category[],
+  prefs: QuickCapturePrefs | undefined,
+  txType: TransactionType
+): string {
+  if (!prefs) return "";
+  const candidate =
+    txType === "ingreso"
+      ? (prefs.lastIncomeCategoryId ?? (prefs.lastType === "ingreso" ? prefs.lastCategoryId : null))
+      : (prefs.lastExpenseCategoryId ?? (prefs.lastType === "gasto" ? prefs.lastCategoryId : null));
+  if (!candidate) return "";
+  return categories.some((c) => c.id === candidate && c.type === txType) ? candidate : "";
+}
+
 export function TransactionForm({
   categories,
   currency = "COP",
+  prefs,
+  onPrefsChange,
   onCreated
 }: TransactionFormProps) {
-  const [type, setType] = useState<TransactionType>("gasto");
+  const [type, setType] = useState<TransactionType>(prefs?.lastType ?? "gasto");
+  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(
+    prefs?.lastCurrency ?? currency
+  );
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
-  const [categoryId, setCategoryId] = useState("");
-  const [occurredAt, setOccurredAt] = useState(todayIso());
+  const [expenseCategoryId, setExpenseCategoryId] = useState(() =>
+    resolveCategoryForType(categories, prefs, "gasto")
+  );
+  const [incomeCategoryId, setIncomeCategoryId] = useState(() =>
+    resolveCategoryForType(categories, prefs, "ingreso")
+  );
+  const [occurredAt, setOccurredAt] = useState(todayIso);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const categoryId = type === "ingreso" ? incomeCategoryId : expenseCategoryId;
   const filteredCategories = categories.filter((c) => c.type === type);
+
+  function handleChangeCategory(nextId: string) {
+    if (type === "ingreso") setIncomeCategoryId(nextId);
+    else setExpenseCategoryId(nextId);
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -43,6 +76,7 @@ export function TransactionForm({
       body: JSON.stringify({
         type,
         amount: numericAmount,
+        currency: selectedCurrency,
         description: description.trim(),
         categoryId: categoryId || null,
         occurredAt
@@ -55,10 +89,19 @@ export function TransactionForm({
       return;
     }
 
+    const nextExpenseCat = expenseCategoryId || null;
+    const nextIncomeCat = incomeCategoryId || null;
+    onPrefsChange?.({
+      lastType: type,
+      lastCategoryId: categoryId || null,
+      lastExpenseCategoryId: nextExpenseCat,
+      lastIncomeCategoryId: nextIncomeCat,
+      lastCurrency: selectedCurrency
+    });
+
     onCreated(res.data);
     setAmount("");
     setDescription("");
-    setCategoryId("");
     setOccurredAt(todayIso());
   }
 
@@ -76,10 +119,7 @@ export function TransactionForm({
         <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
           <button
             type="button"
-            onClick={() => {
-              setType("gasto");
-              setCategoryId("");
-            }}
+            onClick={() => setType("gasto")}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
               type === "gasto"
                 ? "bg-white text-rose-700 shadow-xs"
@@ -91,10 +131,7 @@ export function TransactionForm({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setType("ingreso");
-              setCategoryId("");
-            }}
+            onClick={() => setType("ingreso")}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
               type === "ingreso"
                 ? "bg-white text-emerald-700 shadow-xs"
@@ -110,8 +147,16 @@ export function TransactionForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
         <div className="lg:col-span-2">
           <label className="mb-1 block text-xs font-medium text-slate-600">Monto</label>
-          <div className="flex items-center rounded-lg border border-slate-300 bg-white px-2.5 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-600/20">
-            <span className="mr-1.5 text-xs font-medium text-slate-400">{currency}</span>
+          <div className="flex items-center rounded-lg border border-slate-300 bg-white px-2 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-600/20">
+            <select
+              aria-label="Moneda"
+              value={selectedCurrency}
+              onChange={(e) => setSelectedCurrency(e.target.value as CurrencyCode)}
+              className="mr-1 bg-transparent text-xs font-semibold text-slate-600 focus:outline-none"
+            >
+              <option value="COP">COP</option>
+              <option value="USD">USD</option>
+            </select>
             <input
               type="number"
               required
@@ -143,7 +188,7 @@ export function TransactionForm({
           <label className="mb-1 block text-xs font-medium text-slate-600">Categoría</label>
           <select
             value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
+            onChange={(e) => handleChangeCategory(e.target.value)}
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
           >
             <option value="">Sin categoría</option>

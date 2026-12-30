@@ -1,33 +1,30 @@
 import { useState } from "react";
 import { Calculator, SlidersHorizontal } from "lucide-react";
+import { formatMoney } from "../../../lib/formatMoney";
+import type { CurrencyCode } from "../../transactions/types";
 
 interface FinancialSimulatorCardProps {
   monthlyIncome: number;
   monthlyExpenses: number;
   totalPendingDebt: number;
-  currency?: "COP" | "USD";
+  currency?: CurrencyCode;
   onOpenCreditModal: () => void;
 }
 
-function formatMoney(amount: number, currency: "COP" | "USD") {
-  const formatted = new Intl.NumberFormat(currency === "COP" ? "es-CO" : "en-US", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: currency === "COP" ? 0 : 2
-  }).format(amount);
-  return formatted.replace(/\u00a0/g, " ");
-}
-
-export function FinancialSimulatorCard({
+function SimulatorInputs({
+  currency,
   monthlyIncome,
   monthlyExpenses,
   totalPendingDebt,
-  currency = "COP",
   onOpenCreditModal
-}: FinancialSimulatorCardProps) {
+}: Required<Pick<FinancialSimulatorCardProps, "currency" | "monthlyIncome" | "monthlyExpenses" | "totalPendingDebt" | "onOpenCreditModal">>) {
+  const defaultExtraSavings = currency === "COP" ? 200000 : 200;
+  const defaultExtraDebt = currency === "COP" ? 150000 : 150;
+  const stepAmount = currency === "COP" ? 10000 : 50;
+
   const [expenseCutPct, setExpenseCutPct] = useState(10);
-  const [extraSavings, setExtraSavings] = useState(200000);
-  const [extraDebtPayment, setExtraDebtPayment] = useState(150000);
+  const [extraSavings, setExtraSavings] = useState(defaultExtraSavings);
+  const [extraDebtPayment, setExtraDebtPayment] = useState(defaultExtraDebt);
 
   const baseBalance = monthlyIncome - monthlyExpenses;
   const savedFromCut = monthlyExpenses * (expenseCutPct / 100);
@@ -40,7 +37,7 @@ export function FinancialSimulatorCard({
       : null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+    <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-1.5">
@@ -48,7 +45,7 @@ export function FinancialSimulatorCard({
             <h2 className="text-sm font-semibold text-slate-800">Simulador financiero</h2>
           </div>
           <p className="text-xs text-slate-500">
-            Proyecta recortes, ahorro anual y cierre de deudas.
+            Proyección calculada sobre tus movimientos en {currency}.
           </p>
         </div>
 
@@ -87,7 +84,7 @@ export function FinancialSimulatorCard({
             <input
               type="number"
               min={0}
-              step={10000}
+              step={stepAmount}
               value={extraSavings}
               onChange={(e) => setExtraSavings(Math.max(Number(e.target.value) || 0, 0))}
               className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none"
@@ -99,7 +96,7 @@ export function FinancialSimulatorCard({
             <input
               type="number"
               min={0}
-              step={10000}
+              step={stepAmount}
               value={extraDebtPayment}
               onChange={(e) => setExtraDebtPayment(Math.max(Number(e.target.value) || 0, 0))}
               className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none"
@@ -133,5 +130,24 @@ export function FinancialSimulatorCard({
         </div>
       </div>
     </div>
+  );
+}
+
+export function FinancialSimulatorCard({
+  monthlyIncome,
+  monthlyExpenses,
+  totalPendingDebt,
+  currency = "COP",
+  onOpenCreditModal
+}: FinancialSimulatorCardProps) {
+  return (
+    <SimulatorInputs
+      key={currency}
+      currency={currency}
+      monthlyIncome={monthlyIncome}
+      monthlyExpenses={monthlyExpenses}
+      totalPendingDebt={totalPendingDebt}
+      onOpenCreditModal={onOpenCreditModal}
+    />
   );
 }

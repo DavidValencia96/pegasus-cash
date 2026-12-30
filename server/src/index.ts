@@ -3,7 +3,7 @@ import express from "express";
 import helmet from "helmet";
 import cors from "cors";
 import cookieParser from "cookie-parser";
-import { rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { env } from "./config/env.js";
 import { pool } from "./config/db.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
@@ -134,8 +134,9 @@ const strictAuthLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   keyGenerator(req) {
+    const ipKey = ipKeyGenerator(req.ip ?? "");
     const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-    return `${req.ip ?? "unknown"}:${email}`;
+    return `${ipKey}:${email}`;
   }
 });
 

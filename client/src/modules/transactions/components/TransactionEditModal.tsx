@@ -2,12 +2,12 @@ import { useState, type FormEvent } from "react";
 import { X, Loader2 } from "lucide-react";
 import { apiRequest } from "../../../lib/api";
 import type { Category } from "../../categories/types";
-import type { Transaction, TransactionType } from "../types";
+import type { CurrencyCode, Transaction, TransactionType } from "../types";
 
 interface TransactionEditModalProps {
   transaction: Transaction;
   categories: Category[];
-  currency?: "COP" | "USD";
+  currency?: CurrencyCode;
   onClose: () => void;
   onSaved: (updated: Transaction) => void;
 }
@@ -20,6 +20,9 @@ export function TransactionEditModal({
   onSaved
 }: TransactionEditModalProps) {
   const [type, setType] = useState<TransactionType>(transaction.type);
+  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(
+    transaction.currency === "USD" ? "USD" : currency
+  );
   const [amount, setAmount] = useState(String(transaction.amount));
   const [description, setDescription] = useState(transaction.description);
   const [categoryId, setCategoryId] = useState(transaction.category_id ?? "");
@@ -47,6 +50,7 @@ export function TransactionEditModal({
       body: JSON.stringify({
         type,
         amount: numericAmount,
+        currency: selectedCurrency,
         description: description.trim(),
         categoryId: categoryId || null,
         occurredAt: occurredAt || undefined
@@ -108,10 +112,22 @@ export function TransactionEditModal({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Moneda</label>
+              <select
+                value={selectedCurrency}
+                onChange={(e) => setSelectedCurrency(e.target.value as CurrencyCode)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-teal-600 focus:outline-none"
+              >
+                <option value="COP">COP</option>
+                <option value="USD">USD</option>
+              </select>
+            </div>
+
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">
-                Monto ({currency})
+                Monto ({selectedCurrency})
               </label>
               <input
                 type="number"
