@@ -1,13 +1,30 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowDownCircle, ArrowUpCircle, Loader2, Plus, X } from "lucide-react";
+import {
+  ArrowDownCircle,
+  ArrowUpCircle,
+  BookmarkPlus,
+  Loader2,
+  Plus,
+  Sparkles,
+  Trash2,
+  Undo2,
+  X
+} from "lucide-react";
 import { apiRequest } from "../../../lib/api";
+import { useAuth } from "../../../context/AuthContext";
 import type { Category } from "../../categories/types";
 import type { Transaction, TransactionType } from "../types";
 import type { CurrencyCode, QuickCapturePrefs } from "../hooks/useQuickCapturePrefs";
+import { useCustomAutocompleteRules } from "../hooks/useCustomAutocompleteRules";
+import {
+  useDescriptionAutocomplete,
+  type DescriptionSuggestion
+} from "../hooks/useDescriptionAutocomplete";
 
 interface QuickCaptureModalProps {
   isOpen: boolean;
   categories: Category[];
+  transactions?: Transaction[];
   defaultCurrency: CurrencyCode;
   prefs: QuickCapturePrefs;
   onClose: () => void;
@@ -34,19 +51,30 @@ function resolveCategoryForType(
 
 interface QuickCaptureModalContentProps {
   categories: Category[];
+  transactions: Transaction[];
   defaultCurrency: CurrencyCode;
   prefs: QuickCapturePrefs;
   onClose: () => void;
   onSaved: (tx: Transaction, nextPrefs: QuickCapturePrefs) => void;
 }
 
+interface AppliedSnapshot {
+  type: TransactionType;
+  currency: CurrencyCode;
+  expenseCategoryId: string;
+  incomeCategoryId: string;
+}
+
 function QuickCaptureModalContent({
   categories,
+  transactions,
   defaultCurrency,
   prefs,
   onClose,
   onSaved
 }: QuickCaptureModalContentProps) {
+  const { user } = useAuth();
+  const { rules: customRules, addRule, removeRule } = useCustomAutocompleteRules(user?.id);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
 
   const [type, setType] = useState<TransactionType>(prefs.lastType);
@@ -61,14 +89,30 @@ function QuickCaptureModalContent({
   const [description, setDescription] = useState("");
   const [occurredAt, setOccurredAt] = useState(todayIso);
   const [error, setError] = useState("");
+  const [ruleFeedback, setRuleFeedback] = useState("");
+  const [showRulesPanel, setShowRulesPanel] = useState(false);
+  const [newRuleKeyword, setNewRuleKeyword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [undoSnapshot, setUndoSnapshot] = useState<AppliedSnapshot | null>(null);
 
   const categoryId = type === "ingreso" ? incomeCategoryId : expenseCategoryId;
+  const categoryNameMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.name])),
+    [categories]
+  );
 
   const filteredCategories = useMemo(
     () => categories.filter((c) => c.type === type),
     [categories, type]
   );
+
+  const suggestions = useDescriptionAutocomplete({
+    query: description,
+    transactions,
+    categories,
+    customRules,
+    fallbackCurrency: currency
+  });
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -91,6 +135,48 @@ function QuickCaptureModalContent({
   function handleChangeCategory(nextId: string) {
     if (type === "ingreso") setIncomeCategoryId(nextId);
     else setExpenseCategoryId(nextId);
+  }
+
+  function applySuggestion(suggestion: DescriptionSuggestion) {
+    setUndoSnapshot({
+      type,
+      currency,
+      expenseCategoryId,
+      incomeCategoryId
+    });
+    setDescription(suggestion.label);
+    setType(suggestion.type);
+    setCurrency(suggestion.currency);
+    if (suggestion.categoryId) {
+      if (suggestion.type === "ingreso") setIncomeCategoryId(suggestion.categoryId);
+      else setExpenseCategoryId(suggestion.categoryId);
+    }
+  }
+
+  function handleUndoSuggestion() {
+    if (!undoSnapshot) return;
+    setType(undoSnapshot.type);
+    setCurrency(undoSnapshot.currency);
+    setExpenseCategoryId(undoSnapshot.expenseCategoryId);
+    setIncomeCategoryId(undoSnapshot.incomeCategoryId);
+    setUndoSnapshot(null);
+  }
+
+  function handleCreateRule() {
+    const keywordSource = (newRuleKeyword || description).trim();
+    const ok = addRule({
+      keyword: keywordSource,
+      label: description.trim() || keywordSource,
+      type,
+      currency,
+      categoryId: categoryId || null
+    });
+    if (!ok) {
+      setRuleFeedback("Escribe al menos 2 caracteres para guardar la regla.");
+      return;
+    }
+    setNewRuleKeyword("");
+    setRuleFeedback(`Regla guardada para "${keywordSource.toLowerCase()}".`);
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -130,13 +216,11 @@ function QuickCaptureModalContent({
       return;
     }
 
-    const nextExpenseCat = expenseCategoryId || null;
-    const nextIncomeCat = incomeCategoryId || null;
     const nextPrefs: QuickCapturePrefs = {
       lastType: type,
       lastCategoryId: categoryId || null,
-      lastExpenseCategoryId: nextExpenseCat,
-      lastIncomeCategoryId: nextIncomeCat,
+      lastExpenseCategoryId: expenseCategoryId || null,
+      lastIncomeCategoryId: incomeCategoryId || null,
       lastCurrency: currency
     };
 
@@ -146,14 +230,14 @@ function QuickCaptureModalContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-3 sm:p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-3 backdrop-blur-[1px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="quick-capture-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl"
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -273,9 +357,35 @@ function QuickCaptureModalContent({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">
-              Nota o concepto (opcional)
-            </label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="block text-xs font-medium text-slate-600">
+                Nota o concepto (opcional)
+              </label>
+              <div className="flex items-center gap-2">
+                {undoSnapshot && (
+                  <button
+                    type="button"
+                    onClick={handleUndoSuggestion}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 hover:underline"
+                  >
+                    <Undo2 className="h-3 w-3" />
+                    Deshacer
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRulesPanel((prev) => !prev);
+                    setRuleFeedback("");
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-teal-800"
+                >
+                  <BookmarkPlus className="h-3 w-3" />
+                  Reglas ({customRules.length})
+                </button>
+              </div>
+            </div>
+
             <input
               type="text"
               maxLength={255}
@@ -284,6 +394,80 @@ function QuickCaptureModalContent({
               onChange={(e) => setDescription(e.target.value)}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
             />
+
+            {suggestions.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {suggestions.map((sug) => (
+                  <button
+                    key={sug.id}
+                    type="button"
+                    onClick={() => applySuggestion(sug)}
+                    className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-[11px] font-medium text-teal-900 transition hover:bg-teal-100"
+                  >
+                    <Sparkles className="h-3 w-3 text-teal-700" />
+                    <span>{sug.label}</span>
+                    <span className="text-[10px] text-teal-700">
+                      · {sug.type === "ingreso" ? "Ingreso" : "Gasto"} · {sug.currency}
+                      {sug.categoryName ? ` · ${sug.categoryName}` : ""}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {showRulesPanel && (
+              <div className="mt-2.5 space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder={`Palabra clave (ej. netflix, usa ${type}/${currency})`}
+                    value={newRuleKeyword}
+                    onChange={(e) => setNewRuleKeyword(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-teal-600 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCreateRule}
+                    className="shrink-0 rounded-lg bg-teal-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-800"
+                  >
+                    Guardar regla
+                  </button>
+                </div>
+                {ruleFeedback && <p className="text-[11px] text-teal-800">{ruleFeedback}</p>}
+
+                {customRules.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {customRules.map((rule) => (
+                      <span
+                        key={rule.id}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700"
+                      >
+                        <strong className="font-semibold">{rule.keyword}</strong>
+                        <span className="text-slate-400">
+                          ({rule.type === "ingreso" ? "Ing" : "Gas"} · {rule.currency}
+                          {rule.categoryId
+                            ? ` · ${categoryNameMap.get(rule.categoryId) ?? ""}`
+                            : ""}
+                          )
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeRule(rule.id)}
+                          aria-label={`Eliminar regla ${rule.keyword}`}
+                          className="text-slate-400 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    Sin reglas guardadas. Usa el tipo, moneda y categoría actuales para crear una.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {error && <p className="text-xs font-medium text-red-600">{error}</p>}
@@ -315,7 +499,7 @@ function QuickCaptureModalContent({
   );
 }
 
-export function QuickCaptureModal({ isOpen, ...rest }: QuickCaptureModalProps) {
+export function QuickCaptureModal({ isOpen, transactions = [], ...rest }: QuickCaptureModalProps) {
   if (!isOpen) return null;
-  return <QuickCaptureModalContent {...rest} />;
+  return <QuickCaptureModalContent transactions={transactions} {...rest} />;
 }

@@ -1,12 +1,28 @@
-import { useState, type FormEvent } from "react";
-import { Plus, Loader2, ArrowDownCircle, ArrowUpCircle } from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
+import {
+  ArrowDownCircle,
+  ArrowUpCircle,
+  BookmarkPlus,
+  Loader2,
+  Plus,
+  Sparkles,
+  Trash2,
+  Undo2
+} from "lucide-react";
 import { apiRequest } from "../../../lib/api";
+import { useAuth } from "../../../context/AuthContext";
 import type { Category } from "../../categories/types";
 import type { Transaction, TransactionType } from "../types";
 import type { CurrencyCode, QuickCapturePrefs } from "../hooks/useQuickCapturePrefs";
+import { useCustomAutocompleteRules } from "../hooks/useCustomAutocompleteRules";
+import {
+  useDescriptionAutocomplete,
+  type DescriptionSuggestion
+} from "../hooks/useDescriptionAutocomplete";
 
 interface TransactionFormProps {
   categories: Category[];
+  transactions?: Transaction[];
   currency?: CurrencyCode;
   prefs?: QuickCapturePrefs;
   onPrefsChange?: (next: QuickCapturePrefs) => void;
@@ -29,13 +45,24 @@ function resolveCategoryForType(
   return categories.some((c) => c.id === candidate && c.type === txType) ? candidate : "";
 }
 
+interface AppliedSnapshot {
+  type: TransactionType;
+  currency: CurrencyCode;
+  expenseCategoryId: string;
+  incomeCategoryId: string;
+}
+
 export function TransactionForm({
   categories,
+  transactions = [],
   currency = "COP",
   prefs,
   onPrefsChange,
   onCreated
 }: TransactionFormProps) {
+  const { user } = useAuth();
+  const { rules: customRules, addRule, removeRule } = useCustomAutocompleteRules(user?.id);
+
   const [type, setType] = useState<TransactionType>(prefs?.lastType ?? "gasto");
   const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(
     prefs?.lastCurrency ?? currency
@@ -50,14 +77,72 @@ export function TransactionForm({
   );
   const [occurredAt, setOccurredAt] = useState(todayIso);
   const [error, setError] = useState("");
+  const [ruleFeedback, setRuleFeedback] = useState("");
+  const [showRulesPanel, setShowRulesPanel] = useState(false);
+  const [newRuleKeyword, setNewRuleKeyword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [undoSnapshot, setUndoSnapshot] = useState<AppliedSnapshot | null>(null);
 
   const categoryId = type === "ingreso" ? incomeCategoryId : expenseCategoryId;
+  const categoryNameMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.name])),
+    [categories]
+  );
   const filteredCategories = categories.filter((c) => c.type === type);
+
+  const suggestions = useDescriptionAutocomplete({
+    query: description,
+    transactions,
+    categories,
+    customRules,
+    fallbackCurrency: selectedCurrency
+  });
 
   function handleChangeCategory(nextId: string) {
     if (type === "ingreso") setIncomeCategoryId(nextId);
     else setExpenseCategoryId(nextId);
+  }
+
+  function applySuggestion(suggestion: DescriptionSuggestion) {
+    setUndoSnapshot({
+      type,
+      currency: selectedCurrency,
+      expenseCategoryId,
+      incomeCategoryId
+    });
+    setDescription(suggestion.label);
+    setType(suggestion.type);
+    setSelectedCurrency(suggestion.currency);
+    if (suggestion.categoryId) {
+      if (suggestion.type === "ingreso") setIncomeCategoryId(suggestion.categoryId);
+      else setExpenseCategoryId(suggestion.categoryId);
+    }
+  }
+
+  function handleUndoSuggestion() {
+    if (!undoSnapshot) return;
+    setType(undoSnapshot.type);
+    setSelectedCurrency(undoSnapshot.currency);
+    setExpenseCategoryId(undoSnapshot.expenseCategoryId);
+    setIncomeCategoryId(undoSnapshot.incomeCategoryId);
+    setUndoSnapshot(null);
+  }
+
+  function handleCreateRule() {
+    const keywordSource = (newRuleKeyword || description).trim();
+    const ok = addRule({
+      keyword: keywordSource,
+      label: description.trim() || keywordSource,
+      type,
+      currency: selectedCurrency,
+      categoryId: categoryId || null
+    });
+    if (!ok) {
+      setRuleFeedback("Escribe al menos 2 caracteres para guardar la regla.");
+      return;
+    }
+    setNewRuleKeyword("");
+    setRuleFeedback(`Regla guardada para "${keywordSource.toLowerCase()}".`);
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -89,19 +174,18 @@ export function TransactionForm({
       return;
     }
 
-    const nextExpenseCat = expenseCategoryId || null;
-    const nextIncomeCat = incomeCategoryId || null;
     onPrefsChange?.({
       lastType: type,
       lastCategoryId: categoryId || null,
-      lastExpenseCategoryId: nextExpenseCat,
-      lastIncomeCategoryId: nextIncomeCat,
+      lastExpenseCategoryId: expenseCategoryId || null,
+      lastIncomeCategoryId: incomeCategoryId || null,
       lastCurrency: selectedCurrency
     });
 
     onCreated(res.data);
     setAmount("");
     setDescription("");
+    setUndoSnapshot(null);
     setOccurredAt(todayIso());
   }
 
@@ -116,31 +200,45 @@ export function TransactionForm({
           <p className="text-xs text-slate-500">Registra un nuevo ingreso o gasto en tu cuenta.</p>
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setType("gasto")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
-              type === "gasto"
-                ? "bg-white text-rose-700 shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
+            onClick={() => {
+              setShowRulesPanel((prev) => !prev);
+              setRuleFeedback("");
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
           >
-            <ArrowDownCircle className="h-3.5 w-3.5" />
-            Gasto
+            <BookmarkPlus className="h-3.5 w-3.5 text-teal-700" />
+            Reglas ({customRules.length})
           </button>
-          <button
-            type="button"
-            onClick={() => setType("ingreso")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
-              type === "ingreso"
-                ? "bg-white text-emerald-700 shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <ArrowUpCircle className="h-3.5 w-3.5" />
-            Ingreso
-          </button>
+
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+            <button
+              type="button"
+              onClick={() => setType("gasto")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                type === "gasto"
+                  ? "bg-white text-rose-700 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <ArrowDownCircle className="h-3.5 w-3.5" />
+              Gasto
+            </button>
+            <button
+              type="button"
+              onClick={() => setType("ingreso")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                type === "ingreso"
+                  ? "bg-white text-emerald-700 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <ArrowUpCircle className="h-3.5 w-3.5" />
+              Ingreso
+            </button>
+          </div>
         </div>
       </div>
 
@@ -171,7 +269,19 @@ export function TransactionForm({
         </div>
 
         <div className="lg:col-span-4">
-          <label className="mb-1 block text-xs font-medium text-slate-600">Descripción</label>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label className="block text-xs font-medium text-slate-600">Descripción</label>
+            {undoSnapshot && (
+              <button
+                type="button"
+                onClick={handleUndoSuggestion}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 hover:underline"
+              >
+                <Undo2 className="h-3 w-3" />
+                Deshacer
+              </button>
+            )}
+          </div>
           <input
             type="text"
             required
@@ -221,6 +331,78 @@ export function TransactionForm({
           </button>
         </div>
       </div>
+
+      {suggestions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium text-slate-400">Sugerencias:</span>
+          {suggestions.map((sug) => (
+            <button
+              key={sug.id}
+              type="button"
+              onClick={() => applySuggestion(sug)}
+              className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-[11px] font-medium text-teal-900 transition hover:bg-teal-100"
+            >
+              <Sparkles className="h-3 w-3 text-teal-700" />
+              <span>{sug.label}</span>
+              <span className="text-[10px] text-teal-700">
+                · {sug.type === "ingreso" ? "Ingreso" : "Gasto"} · {sug.currency}
+                {sug.categoryName ? ` · ${sug.categoryName}` : ""}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {showRulesPanel && (
+        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              placeholder={`Palabra clave (ej. netflix, usa ${type}/${selectedCurrency})`}
+              value={newRuleKeyword}
+              onChange={(e) => setNewRuleKeyword(e.target.value)}
+              className="min-w-[220px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-teal-600 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleCreateRule}
+              className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+            >
+              Guardar regla
+            </button>
+          </div>
+          {ruleFeedback && <p className="text-[11px] text-teal-800">{ruleFeedback}</p>}
+
+          {customRules.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {customRules.map((rule) => (
+                <span
+                  key={rule.id}
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700"
+                >
+                  <strong className="font-semibold">{rule.keyword}</strong>
+                  <span className="text-slate-400">
+                    ({rule.type === "ingreso" ? "Ing" : "Gas"} · {rule.currency}
+                    {rule.categoryId ? ` · ${categoryNameMap.get(rule.categoryId) ?? ""}` : ""})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeRule(rule.id)}
+                    aria-label={`Eliminar regla ${rule.keyword}`}
+                    className="text-slate-400 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-500">
+              Sin reglas guardadas. Se usará el tipo, moneda y categoría actuales del formulario.
+            </p>
+          )}
+        </div>
+      )}
 
       {error && <p className="text-xs text-red-600">{error}</p>}
     </form>

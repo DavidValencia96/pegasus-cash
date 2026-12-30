@@ -278,6 +278,7 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
         key={`${quickOpenSignal}-${prefs.lastType}-${prefs.lastCategoryId ?? ""}-${prefs.lastCurrency}`}
         isOpen={quickOpen}
         categories={categories}
+        transactions={transactions}
         defaultCurrency={defaultCurrency}
         prefs={prefs}
         onClose={closeQuickCapture}
