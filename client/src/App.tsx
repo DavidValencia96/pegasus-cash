@@ -25,7 +25,7 @@ function AppShell() {
   if (!user) return <AuthPage />;
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-screen lg:h-dvh lg:overflow-hidden bg-slate-50 flex">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -33,8 +33,8 @@ function AppShell() {
         onClose={() => setSidebarOpen(false)}
       />
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 flex items-center lg:hidden">
+      <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-y-auto">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 flex items-center shrink-0 lg:hidden">
           <button
             onClick={() => setSidebarOpen(true)}
             className="p-2 -ml-2 text-slate-600 hover:bg-slate-100 rounded-lg"
