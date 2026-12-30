@@ -20,6 +20,7 @@ import {
   useDescriptionAutocomplete,
   type DescriptionSuggestion
 } from "../hooks/useDescriptionAutocomplete";
+import { CategoryBudgetSemaphore } from "./CategoryBudgetSemaphore";
 
 interface QuickCaptureModalProps {
   isOpen: boolean;
@@ -355,6 +356,16 @@ function QuickCaptureModalContent({
               />
             </div>
           </div>
+
+          <CategoryBudgetSemaphore
+            type={type}
+            categoryId={categoryId}
+            categories={categories}
+            transactions={transactions}
+            currency={currency}
+            draftAmount={Number(amount) || 0}
+            occurredAt={occurredAt}
+          />
 
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">

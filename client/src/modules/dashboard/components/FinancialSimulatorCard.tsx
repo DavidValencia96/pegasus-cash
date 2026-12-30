@@ -2,11 +2,14 @@ import { useState } from "react";
 import { Calculator, SlidersHorizontal } from "lucide-react";
 import { formatMoney } from "../../../lib/formatMoney";
 import type { CurrencyCode } from "../../transactions/types";
+import type { SimulatorPeriodLabel } from "./CreditSimulatorModal";
 
 interface FinancialSimulatorCardProps {
   monthlyIncome: number;
   monthlyExpenses: number;
+  recurringFixedExpenses?: number;
   totalPendingDebt: number;
+  periodLabel?: SimulatorPeriodLabel;
   currency?: CurrencyCode;
   onOpenCreditModal: () => void;
 }
@@ -15,9 +18,11 @@ function SimulatorInputs({
   currency,
   monthlyIncome,
   monthlyExpenses,
+  recurringFixedExpenses,
   totalPendingDebt,
+  periodLabel,
   onOpenCreditModal
-}: Required<Pick<FinancialSimulatorCardProps, "currency" | "monthlyIncome" | "monthlyExpenses" | "totalPendingDebt" | "onOpenCreditModal">>) {
+}: Required<FinancialSimulatorCardProps>) {
   const defaultExtraSavings = currency === "COP" ? 200000 : 200;
   const defaultExtraDebt = currency === "COP" ? 150000 : 150;
   const stepAmount = currency === "COP" ? 10000 : 50;
@@ -26,8 +31,9 @@ function SimulatorInputs({
   const [extraSavings, setExtraSavings] = useState(defaultExtraSavings);
   const [extraDebtPayment, setExtraDebtPayment] = useState(defaultExtraDebt);
 
-  const baseBalance = monthlyIncome - monthlyExpenses;
-  const savedFromCut = monthlyExpenses * (expenseCutPct / 100);
+  const effectiveExpenses = monthlyExpenses + Math.max(recurringFixedExpenses, 0);
+  const baseBalance = monthlyIncome - effectiveExpenses;
+  const savedFromCut = effectiveExpenses * (expenseCutPct / 100);
   const projectedMonthlyBalance = baseBalance + savedFromCut - extraDebtPayment;
   const projectedYearlySavings = Math.max(projectedMonthlyBalance + extraSavings, 0) * 12;
 
@@ -45,7 +51,14 @@ function SimulatorInputs({
             <h2 className="text-sm font-semibold text-slate-800">Simulador financiero</h2>
           </div>
           <p className="text-xs text-slate-500">
-            Proyección calculada sobre tus movimientos en {currency}.
+            Base: {periodLabel} · {currency} · Fijos:{" "}
+            <span className="font-medium text-slate-700">
+              {formatMoney(recurringFixedExpenses, currency)}
+            </span>{" "}
+            · Deuda:
+            <span className="font-medium text-slate-700">
+              {formatMoney(totalPendingDebt, currency)}
+            </span>
           </p>
         </div>
 
@@ -136,17 +149,21 @@ function SimulatorInputs({
 export function FinancialSimulatorCard({
   monthlyIncome,
   monthlyExpenses,
+  recurringFixedExpenses = 0,
   totalPendingDebt,
+  periodLabel = "Todo el historial",
   currency = "COP",
   onOpenCreditModal
 }: FinancialSimulatorCardProps) {
   return (
     <SimulatorInputs
-      key={currency}
+      key={`${currency}-${periodLabel}`}
       currency={currency}
       monthlyIncome={monthlyIncome}
       monthlyExpenses={monthlyExpenses}
+      recurringFixedExpenses={recurringFixedExpenses}
       totalPendingDebt={totalPendingDebt}
+      periodLabel={periodLabel}
       onOpenCreditModal={onOpenCreditModal}
     />
   );

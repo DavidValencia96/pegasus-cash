@@ -19,6 +19,7 @@ import {
   useDescriptionAutocomplete,
   type DescriptionSuggestion
 } from "../hooks/useDescriptionAutocomplete";
+import { CategoryBudgetSemaphore } from "./CategoryBudgetSemaphore";
 
 interface TransactionFormProps {
   categories: Category[];
@@ -331,6 +332,16 @@ export function TransactionForm({
           </button>
         </div>
       </div>
+
+      <CategoryBudgetSemaphore
+        type={type}
+        categoryId={categoryId}
+        categories={categories}
+        transactions={transactions}
+        currency={selectedCurrency}
+        draftAmount={Number(amount) || 0}
+        occurredAt={occurredAt}
+      />
 
       {suggestions.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">

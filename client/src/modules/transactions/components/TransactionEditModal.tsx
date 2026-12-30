@@ -3,10 +3,12 @@ import { X, Loader2 } from "lucide-react";
 import { apiRequest } from "../../../lib/api";
 import type { Category } from "../../categories/types";
 import type { CurrencyCode, Transaction, TransactionType } from "../types";
+import { CategoryBudgetSemaphore } from "./CategoryBudgetSemaphore";
 
 interface TransactionEditModalProps {
   transaction: Transaction;
   categories: Category[];
+  transactions?: Transaction[];
   currency?: CurrencyCode;
   onClose: () => void;
   onSaved: (updated: Transaction) => void;
@@ -15,6 +17,7 @@ interface TransactionEditModalProps {
 export function TransactionEditModal({
   transaction,
   categories,
+  transactions = [],
   currency = "COP",
   onClose,
   onSaved
@@ -179,6 +182,17 @@ export function TransactionEditModal({
               ))}
             </select>
           </div>
+
+          <CategoryBudgetSemaphore
+            type={type}
+            categoryId={categoryId}
+            categories={categories}
+            transactions={transactions}
+            currency={selectedCurrency}
+            draftAmount={Number(amount) || 0}
+            occurredAt={occurredAt}
+            excludeTransactionId={transaction.id}
+          />
 
           {error && <p className="text-xs text-red-600">{error}</p>}
 

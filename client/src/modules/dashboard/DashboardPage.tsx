@@ -9,15 +9,25 @@ import { QuickCaptureFab } from "../transactions/components/QuickCaptureFab";
 import { QuickCaptureModal } from "../transactions/components/QuickCaptureModal";
 import { RecurringRulesPanel } from "../transactions/components/RecurringRulesPanel";
 import { useQuickCapturePrefs } from "../transactions/hooks/useQuickCapturePrefs";
+import { useRecurringRules } from "../transactions/hooks/useRecurringRules";
 import { SummaryCards, type CurrencyTotals } from "./components/SummaryCards";
 import { ChartsSection, type CategorySlice } from "./components/ChartsSection";
 import { BudgetComparisonTable } from "./components/BudgetComparisonTable";
 import { FinancialSimulatorCard } from "./components/FinancialSimulatorCard";
 import { RecentActivityCard } from "./components/RecentActivityCard";
-import { CreditSimulatorModal } from "./components/CreditSimulatorModal";
+import {
+  CreditSimulatorModal,
+  type SimulatorPeriodLabel
+} from "./components/CreditSimulatorModal";
 
 type PeriodKey = "this_month" | "30d" | "all";
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+const PERIOD_LABELS: Record<PeriodKey, SimulatorPeriodLabel> = {
+  all: "Todo el historial",
+  this_month: "Este mes",
+  "30d": "Últimos 30 días"
+};
 
 interface DashboardPageProps {
   quickOpenSignal?: number;
@@ -29,6 +39,7 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
     (user as { currency?: CurrencyCode } | null)?.currency === "USD" ? "USD" : "COP";
 
   const { prefs, savePrefs } = useQuickCapturePrefs(user?.id, defaultCurrency);
+  const { getImpactForCurrency } = useRecurringRules(user?.id);
   const [activeCurrency, setActiveCurrency] = useState<CurrencyCode>(
     prefs.lastCurrency || defaultCurrency
   );
@@ -103,6 +114,11 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
     return transactions.filter((tx) => new Date(tx.occurred_at) >= cutoff);
   }, [transactions, period, anchorNowMs]);
 
+  const recurringImpact = useMemo(
+    () => getImpactForCurrency(activeCurrency),
+    [getImpactForCurrency, activeCurrency]
+  );
+
   const summary = useMemo(() => {
     const totalsByCurrency: Record<CurrencyCode, CurrencyTotals> = {
       COP: { income: 0, expenses: 0 },
@@ -132,6 +148,10 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
     }
 
     const totalPendingDebt = debts.reduce((acc, debt) => {
+      const debtCurrency: CurrencyCode =
+        (debt as Debt & { currency?: CurrencyCode }).currency === "USD" ? "USD" : "COP";
+      if (debtCurrency !== activeCurrency) return acc;
+
       const remaining = (Number(debt.total_amount) || 0) - (Number(debt.paid_amount) || 0);
       return acc + Math.max(remaining, 0);
     }, 0);
@@ -158,6 +178,8 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
       </div>
     );
   }
+
+  const periodLabel = PERIOD_LABELS[period];
 
   return (
     <div className="space-y-5 pb-16">
@@ -264,7 +286,9 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
         <FinancialSimulatorCard
           monthlyIncome={summary.totalIncome}
           monthlyExpenses={summary.totalExpenses}
+          recurringFixedExpenses={recurringImpact.expenseTotal}
           totalPendingDebt={summary.totalPendingDebt}
+          periodLabel={periodLabel}
           currency={activeCurrency}
           onOpenCreditModal={() => setCreditModalOpen(true)}
         />
@@ -280,6 +304,9 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
         <CreditSimulatorModal
           monthlyIncome={summary.totalIncome}
           monthlyExpenses={summary.totalExpenses}
+          recurringFixedExpenses={recurringImpact.expenseTotal}
+          totalPendingDebt={summary.totalPendingDebt}
+          periodLabel={periodLabel}
           currency={activeCurrency}
           onClose={() => setCreditModalOpen(false)}
           onDebtCreated={(created) => {
