@@ -35,12 +35,44 @@ function formatMoney(amount: number, currency: "COP" | "USD") {
   }).format(amount);
 }
 
+function formatProgressLabel(progress: number): string {
+  if (progress <= 0) return "0%";
+  if (progress < 1) return "< 1%";
+  return `${Math.round(progress)}%`;
+}
+
+function parseDueDateLocal(raw: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim());
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]) - 1;
+    const day = Number(match[3]);
+    return new Date(year, month, day, 23, 59, 59, 999);
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function formatDueDateDisplay(raw: string, currency: "COP" | "USD"): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim());
+  const date = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(raw);
+  if (Number.isNaN(date.getTime())) return raw;
+  return date.toLocaleDateString(currency === "USD" ? "en-US" : "es-CO");
+}
+
+function roundAmount(value: number, currency: "COP" | "USD"): number {
+  if (!Number.isFinite(value)) return 0;
+  return currency === "USD" ? Math.round(value * 100) / 100 : Math.round(value);
+}
+
 function getDueBadge(debt: Debt, anchorNowMs: number) {
   if (debt.status === "pagada" || !debt.due_date || anchorNowMs <= 0) return null;
-  const dueMs = new Date(debt.due_date).getTime();
-  if (Number.isNaN(dueMs)) return null;
+  const dueDate = parseDueDateLocal(debt.due_date);
+  if (!dueDate) return null;
 
-  const daysLeft = Math.ceil((dueMs - anchorNowMs) / (1000 * 60 * 60 * 24));
+  const daysLeft = Math.ceil((dueDate.getTime() - anchorNowMs) / (1000 * 60 * 60 * 24));
   if (daysLeft < 0) {
     return {
       text: `Vencida hace ${Math.abs(daysLeft)}d`,
@@ -56,30 +88,30 @@ function getDueBadge(debt: Debt, anchorNowMs: number) {
   return null;
 }
 
-export function DebtList({
+function DebtListContent({
   items,
   anchorNowMs,
-  currency = "COP",
+  currency,
   onEdit,
   onDelete,
   onAddPayment
-}: DebtListProps) {
+}: Required<Pick<DebtListProps, "currency">> & DebtListProps) {
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [paymentAmount, setPaymentAmount] = useState("");
   const [recordAsExpense, setRecordAsExpense] = useState(true);
   const [monthlyTarget, setMonthlyTarget] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  if (items.length === 0) {
-    return (
-      <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-        No hay deudas para mostrar en este filtro.
-      </div>
-    );
-  }
+  const amountStep = currency === "USD" ? "0.01" : "1";
+  const targetStep = currency === "USD" ? "10" : "1000";
+  const targetPlaceholder = currency === "USD" ? "Ej. 150" : "Ej. 300000";
+  const parsedTarget = Number(monthlyTarget.replace(",", "."));
+  const targetNum = Number.isFinite(parsedTarget) && parsedTarget > 0 ? parsedTarget : 0;
 
   function startPayment(id: string) {
+    setConfirmDeleteId(null);
     setPayingId(id);
     setPaymentAmount("");
     setRecordAsExpense(true);
@@ -87,17 +119,19 @@ export function DebtList({
   }
 
   async function confirmPayment(debt: Debt) {
-    const amount = Number(paymentAmount.replace(",", "."));
-    const total = Number(debt.total_amount);
-    const paid = Number(debt.paid_amount);
-    const pending = Math.max(total - paid, 0);
+    const debtCurrency = debt.currency === "USD" ? "USD" : "COP";
+    const rawAmount = Number(paymentAmount.replace(",", "."));
+    const amount = roundAmount(rawAmount, debtCurrency);
+    const total = Number(debt.total_amount) || 0;
+    const paid = Number(debt.paid_amount) || 0;
+    const pending = Math.max(roundAmount(total - paid, debtCurrency), 0);
 
     if (!Number.isFinite(amount) || amount <= 0) {
       setPaymentError("Ingresa un monto válido mayor a 0");
       return;
     }
     if (amount > pending) {
-      setPaymentError(`El abono no puede superar ${formatMoney(pending, currency)}`);
+      setPaymentError(`El abono no puede superar ${formatMoney(pending, debtCurrency)}`);
       return;
     }
 
@@ -115,22 +149,27 @@ export function DebtList({
     setPaymentAmount("");
   }
 
-  const targetNum = Number(monthlyTarget.replace(",", "."));
-
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600">
-        <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-          <Clock className="h-3.5 w-3.5 text-teal-700" />
-          Simulador rápido de cierre
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+            <Clock className="h-3.5 w-3.5 text-teal-700" />
+            Simulador rápido de cierre
+          </span>
+          <span className="text-slate-400">
+            {targetNum > 0
+              ? `Estimación con ${formatMoney(targetNum, currency)}/mes`
+              : "Ingresa un monto para ver meses estimados"}
+          </span>
+        </div>
         <label className="flex items-center gap-2">
           <span>Abono mensual objetivo ({currency}):</span>
           <input
             type="number"
             min="1"
-            step="1000"
-            placeholder="Ej. 300000"
+            step={targetStep}
+            placeholder={targetPlaceholder}
             value={monthlyTarget}
             onChange={(e) => setMonthlyTarget(e.target.value)}
             className="w-32 rounded-lg border border-slate-200 px-2.5 py-1 text-xs tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none"
@@ -138,179 +177,234 @@ export function DebtList({
         </label>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {items.map((debt) => {
-          const total = Number(debt.total_amount) || 0;
-          const paid = Number(debt.paid_amount) || 0;
-          const pending = Math.max(total - paid, 0);
-          const progress = total > 0 ? Math.min((paid / total) * 100, 100) : 0;
-          const isPaying = payingId === debt.id;
-          const dueBadge = getDueBadge(debt, anchorNowMs);
-          const estimatedMonths =
-            debt.status !== "pagada" && pending > 0 && targetNum > 0
-              ? Math.ceil(pending / targetNum)
-              : null;
+      {items.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          No hay deudas registradas en {currency} para este filtro.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {items.map((debt) => {
+            const total = Number(debt.total_amount) || 0;
+            const paid = Number(debt.paid_amount) || 0;
+            const debtCurrency = debt.currency === "USD" ? "USD" : "COP";
+            const pending = Math.max(roundAmount(total - paid, debtCurrency), 0);
+            const progress = total > 0 ? Math.min((paid / total) * 100, 100) : 0;
+            const isPaying = payingId === debt.id;
+            const isConfirmingDelete = confirmDeleteId === debt.id;
+            const dueBadge = getDueBadge(debt, anchorNowMs);
+            const estimatedMonths =
+              debt.status !== "pagada" && pending > 0 && targetNum > 0
+                ? Math.ceil(pending / targetNum)
+                : null;
 
-          return (
-            <div
-              key={debt.id}
-              className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"
-            >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="truncate font-semibold text-slate-900">{debt.creditor}</h3>
-                      {dueBadge && (
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${dueBadge.className}`}
-                        >
-                          {dueBadge.text}
+            return (
+              <div
+                key={debt.id}
+                className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="truncate font-semibold text-slate-900">
+                          {debt.creditor}
+                        </h3>
+                        <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                          {debtCurrency}
+                        </span>
+                        {dueBadge && (
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${dueBadge.className}`}
+                          >
+                            {dueBadge.text}
+                          </span>
+                        )}
+                      </div>
+                      {debt.due_date && (
+                        <p className="text-xs text-slate-500">
+                          Vence: {formatDueDateDisplay(debt.due_date, debtCurrency)}
+                        </p>
+                      )}
+                      {debt.notes && (
+                        <p className="mt-1 line-clamp-1 text-xs text-slate-400">
+                          {debt.notes}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-xs font-medium ${statusStyles[debt.status]}`}
+                      >
+                        {statusLabels[debt.status]}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onEdit(debt)}
+                        title="Editar deuda"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayingId(null);
+                          setConfirmDeleteId((prev) => (prev === debt.id ? null : debt.id));
+                        }}
+                        title="Eliminar deuda"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span>Abonado: {formatProgressLabel(progress)}</span>
+                      {estimatedMonths !== null && (
+                        <span className="font-medium text-teal-700 tabular-nums">
+                          ~{estimatedMonths} {estimatedMonths === 1 ? "mes" : "meses"}
                         </span>
                       )}
                     </div>
-                    {debt.due_date && (
-                      <p className="text-xs text-slate-500">
-                        Vence: {new Date(debt.due_date).toLocaleDateString("es-CO")}
-                      </p>
-                    )}
-                    {debt.notes && (
-                      <p className="mt-1 line-clamp-1 text-xs text-slate-400">{debt.notes}</p>
-                    )}
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1">
-                    <span
-                      className={`rounded-full border px-2 py-0.5 text-xs font-medium ${statusStyles[debt.status]}`}
-                    >
-                      {statusLabels[debt.status]}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onEdit(debt)}
-                      title="Editar deuda"
-                      className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDelete(debt.id)}
-                      title="Eliminar deuda"
-                      className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          debt.status === "pagada" ? "bg-emerald-500" : "bg-teal-600"
+                        }`}
+                        style={{ width: `${progress}%` }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1 text-xs tabular-nums">
+                      <div>
+                        <span className="block text-slate-400">Pagado</span>
+                        <strong className="font-semibold text-slate-800">
+                          {formatMoney(paid, debtCurrency)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="block text-slate-400">Resta</span>
+                        <strong className="font-semibold text-slate-800">
+                          {formatMoney(pending, debtCurrency)}
+                        </strong>
+                      </div>
+                      <div className="text-right">
+                        <span className="block text-slate-400">Total</span>
+                        <strong className="font-semibold text-slate-900">
+                          {formatMoney(total, debtCurrency)}
+                        </strong>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs text-slate-500">
-                    <span>Abonado: {Math.round(progress)}%</span>
-                    {estimatedMonths !== null && (
-                      <span className="font-medium text-teal-700 tabular-nums">
-                        ~{estimatedMonths} {estimatedMonths === 1 ? "mes" : "meses"}
-                      </span>
-                    )}
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        debt.status === "pagada" ? "bg-emerald-500" : "bg-teal-600"
-                      }`}
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 pt-1 text-xs tabular-nums">
-                    <div>
-                      <span className="block text-slate-400">Pagado</span>
-                      <strong className="font-semibold text-slate-800">
-                        {formatMoney(paid, currency)}
-                      </strong>
+                <div className="flex min-h-[34px] items-center justify-between border-t border-slate-100 pt-2.5">
+                  {isConfirmingDelete ? (
+                    <div className="flex w-full items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-rose-700">¿Eliminar deuda?</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            onDelete(debt.id);
+                          }}
+                          className="rounded-md bg-rose-600 px-2.5 py-1 font-medium text-white hover:bg-rose-700"
+                        >
+                          Eliminar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded-md border border-slate-200 px-2.5 py-1 text-slate-600 hover:bg-slate-50"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
                     </div>
-                    <div>
-                      <span className="block text-slate-400">Resta</span>
-                      <strong className="font-semibold text-slate-800">
-                        {formatMoney(pending, currency)}
-                      </strong>
-                    </div>
-                    <div className="text-right">
-                      <span className="block text-slate-400">Total</span>
-                      <strong className="font-semibold text-slate-900">
-                        {formatMoney(total, currency)}
-                      </strong>
-                    </div>
-                  </div>
+                  ) : (
+                    <>
+                      {debt.status !== "pagada" && !isPaying && (
+                        <button
+                          type="button"
+                          onClick={() => startPayment(debt.id)}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-teal-700 transition hover:bg-teal-50 hover:text-teal-800"
+                        >
+                          <PlusCircle className="h-3.5 w-3.5" />
+                          Abonar
+                        </button>
+                      )}
+
+                      {debt.status === "pagada" && (
+                        <span className="ml-auto text-xs font-medium text-emerald-700">
+                          Liquidada
+                        </span>
+                      )}
+
+                      {isPaying && (
+                        <div className="w-full space-y-2">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min={amountStep}
+                              max={pending}
+                              step={amountStep}
+                              placeholder={`Máx ${formatMoney(pending, debtCurrency)}`}
+                              value={paymentAmount}
+                              onChange={(e) => setPaymentAmount(e.target.value)}
+                              className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs tabular-nums focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void confirmPayment(debt)}
+                              disabled={saving}
+                              title="Confirmar abono"
+                              className="rounded-lg bg-teal-700 p-1.5 text-white transition hover:bg-teal-800 disabled:opacity-60"
+                            >
+                              {saving ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Check className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPayingId(null)}
+                              disabled={saving}
+                              title="Cancelar"
+                              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          <label className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                            <input
+                              type="checkbox"
+                              checked={recordAsExpense}
+                              onChange={(e) => setRecordAsExpense(e.target.checked)}
+                              className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                            />
+                            Registrar también como gasto en Movimientos ({debtCurrency})
+                          </label>
+
+                          {paymentError && <p className="text-xs text-red-600">{paymentError}</p>}
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
-
-              <div className="border-t border-slate-100 pt-2.5">
-                {debt.status !== "pagada" && !isPaying && (
-                  <button
-                    type="button"
-                    onClick={() => startPayment(debt.id)}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-teal-700 transition hover:bg-teal-50 hover:text-teal-800"
-                  >
-                    <PlusCircle className="h-3.5 w-3.5" />
-                    Abonar
-                  </button>
-                )}
-
-                {isPaying && (
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min="1"
-                        max={pending}
-                        step="0.01"
-                        placeholder={`Máx ${formatMoney(pending, currency)}`}
-                        value={paymentAmount}
-                        onChange={(e) => setPaymentAmount(e.target.value)}
-                        className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs tabular-nums focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void confirmPayment(debt)}
-                        disabled={saving}
-                        title="Confirmar abono"
-                        className="rounded-lg bg-teal-700 p-1.5 text-white transition hover:bg-teal-800 disabled:opacity-60"
-                      >
-                        {saving ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Check className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPayingId(null)}
-                        disabled={saving}
-                        title="Cancelar"
-                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
-                    <label className="flex items-center gap-1.5 text-[11px] text-slate-600">
-                      <input
-                        type="checkbox"
-                        checked={recordAsExpense}
-                        onChange={(e) => setRecordAsExpense(e.target.checked)}
-                        className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-                      />
-                      Registrar también como gasto en Movimientos
-                    </label>
-
-                    {paymentError && <p className="text-xs text-red-600">{paymentError}</p>}
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
+}
+
+export function DebtList({ currency = "COP", ...props }: DebtListProps) {
+  return <DebtListContent key={currency} currency={currency} {...props} />;
 }

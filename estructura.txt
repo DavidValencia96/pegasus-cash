@@ -17,6 +17,7 @@
 |   |   |   |-- react.svg
 |   |   |   \-- vite.svg
 |   |   |-- components
+|   |   |   |-- FeedbackStates.tsx
 |   |   |   \-- Sidebar.tsx
 |   |   |-- context
 |   |   |   \-- AuthContext.tsx
@@ -66,6 +67,7 @@
 |   |   |   |   \-- types.ts
 |   |   |   \-- transactions
 |   |   |       |-- components
+|   |   |       |   |-- CategoryBudgetSemaphore.tsx
 |   |   |       |   |-- QuickCaptureFab.tsx
 |   |   |       |   |-- QuickCaptureModal.tsx
 |   |   |       |   |-- RecurringRulesPanel.tsx
@@ -155,6 +157,10 @@
 |   |   |   |   |-- profile.routes.ts
 |   |   |   |   |-- profile.schema.ts
 |   |   |   |   \-- profile.service.ts
+|   |   |   |-- recurring
+|   |   |   |   |-- recurring.routes.ts
+|   |   |   |   |-- recurring.schema.ts
+|   |   |   |   \-- recurring.service.ts
 |   |   |   |-- transactions
 |   |   |   |   |-- transactions.routes.ts
 |   |   |   |   |-- transactions.schema.ts
