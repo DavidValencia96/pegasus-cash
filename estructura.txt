@@ -32,9 +32,12 @@
 |   |   |   |   \-- AuthPage.tsx
 |   |   |   |-- categories
 |   |   |   |   |-- components
+|   |   |   |   |   |-- CategoryEditModal.tsx
+|   |   |   |   |   |-- CategoryFilters.tsx
 |   |   |   |   |   |-- CategoryForm.tsx
 |   |   |   |   |   \-- CategoryList.tsx
 |   |   |   |   |-- CategoriesPage.tsx
+|   |   |   |   |-- constants.ts
 |   |   |   |   \-- types.ts
 |   |   |   |-- dashboard
 |   |   |   |   |-- components
@@ -43,6 +46,8 @@
 |   |   |   |   \-- DashboardPage.tsx
 |   |   |   |-- debts
 |   |   |   |   |-- components
+|   |   |   |   |   |-- DebtEditModal.tsx
+|   |   |   |   |   |-- DebtFilters.tsx
 |   |   |   |   |   |-- DebtForm.tsx
 |   |   |   |   |   \-- DebtList.tsx
 |   |   |   |   |-- DebtsPage.tsx
@@ -56,6 +61,7 @@
 |   |   |   |   \-- types.ts
 |   |   |   \-- transactions
 |   |   |       |-- components
+|   |   |       |   |-- TransactionEditModal.tsx
 |   |   |       |   |-- TransactionFilters.tsx
 |   |   |       |   |-- TransactionForm.tsx
 |   |   |       |   \-- TransactionTable.tsx

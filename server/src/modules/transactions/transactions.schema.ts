@@ -1,11 +1,18 @@
 import { z } from "zod";
 
+const occurredAtSchema = z
+  .string()
+  .refine(
+    (val) => /^\d{4}-\d{2}-\d{2}$/.test(val) || !Number.isNaN(Date.parse(val)),
+    { message: "Fecha inválida" }
+  );
+
 export const createTransactionSchema = z.object({
   categoryId: z.string().uuid().nullable().optional(),
   type: z.enum(["gasto", "ingreso"]),
-  amount: z.number().positive().max(999999999.99),
+  amount: z.coerce.number().positive().max(999999999.99),
   description: z.string().trim().min(2).max(255),
-  occurredAt: z.string().datetime().optional()
+  occurredAt: occurredAtSchema.optional()
 }).strict();
 
 export const updateTransactionSchema = createTransactionSchema.partial().strict();
