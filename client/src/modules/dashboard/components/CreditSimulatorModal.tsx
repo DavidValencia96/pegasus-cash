@@ -1,23 +1,32 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { X, ShieldCheck, Loader2 } from "lucide-react";
+import { X, ShieldCheck, Loader2, Landmark } from "lucide-react";
 import { apiRequest } from "../../../lib/api";
 import { formatMoney } from "../../../lib/formatMoney";
 import type { Debt } from "../../debts/types";
 import type { CurrencyCode } from "../../transactions/types";
 
+export type SimulatorPeriodLabel = "Todo el historial" | "Este mes" | "Últimos 30 días";
+
 interface CreditSimulatorModalProps {
   monthlyIncome: number;
   monthlyExpenses: number;
+  recurringFixedExpenses?: number;
+  totalPendingDebt?: number;
+  periodLabel?: SimulatorPeriodLabel;
   currency?: CurrencyCode;
   onClose: () => void;
   onDebtCreated?: (debt: Debt) => void;
 }
 
 type RateMode = "ea" | "mv";
+type LifeInsuranceMode = "decreasing" | "initial";
 
 export function CreditSimulatorModal({
   monthlyIncome,
   monthlyExpenses,
+  recurringFixedExpenses = 0,
+  totalPendingDebt = 0,
+  periodLabel = "Todo el historial",
   currency = "COP",
   onClose,
   onDebtCreated
@@ -32,12 +41,15 @@ export function CreditSimulatorModal({
   const [rateInput, setRateInput] = useState("22");
 
   const [includeLifeInsurance, setIncludeLifeInsurance] = useState(true);
+  const [lifeInsuranceMode, setLifeInsuranceMode] = useState<LifeInsuranceMode>("decreasing");
   const [lifeInsurancePctMonthly, setLifeInsurancePctMonthly] = useState("0.08");
   const [unemploymentInsuranceMonthly, setUnemploymentInsuranceMonthly] = useState("0");
   const [propertyInsuranceMonthly, setPropertyInsuranceMonthly] = useState("0");
 
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
+
+  const effectiveExpenses = monthlyExpenses + Math.max(recurringFixedExpenses, 0);
 
   const calc = useMemo(() => {
     const p = Math.max(Number(principal) || 0, 0);
@@ -53,19 +65,34 @@ export function CreditSimulatorModal({
           (Math.pow(1 + monthlyRate, n) - 1)
         : p / n;
 
-    const lifeMonthly = includeLifeInsurance
-      ? p * ((Number(lifeInsurancePctMonthly) || 0) / 100)
-      : 0;
+    const lifeRate = Math.max(Number(lifeInsurancePctMonthly) || 0, 0) / 100;
+    let totalLifeInsurance = 0;
+
+    if (includeLifeInsurance && p > 0 && lifeRate > 0) {
+      if (lifeInsuranceMode === "initial") {
+        totalLifeInsurance = p * lifeRate * n;
+      } else {
+        let balance = p;
+        for (let i = 0; i < n; i += 1) {
+          totalLifeInsurance += balance * lifeRate;
+          const interest = balance * monthlyRate;
+          const principalPaid = Math.min(balance, Math.max(baseInstallment - interest, 0));
+          balance = Math.max(balance - principalPaid, 0);
+        }
+      }
+    }
+
+    const lifeMonthly = totalLifeInsurance / n;
     const unempMonthly = Math.max(Number(unemploymentInsuranceMonthly) || 0, 0);
     const propMonthly = Math.max(Number(propertyInsuranceMonthly) || 0, 0);
 
     const insuranceMonthly = lifeMonthly + unempMonthly + propMonthly;
     const totalMonthlyInstallment = baseInstallment + insuranceMonthly;
     const totalInterest = Math.max(baseInstallment * n - p, 0);
-    const totalInsurance = insuranceMonthly * n;
+    const totalInsurance = totalLifeInsurance + (unempMonthly + propMonthly) * n;
     const grandTotal = p + totalInterest + totalInsurance;
 
-    const currentBalance = monthlyIncome - monthlyExpenses;
+    const currentBalance = monthlyIncome - effectiveExpenses;
     const incomeSharePct =
       monthlyIncome > 0 ? (totalMonthlyInstallment / monthlyIncome) * 100 : 0;
 
@@ -89,12 +116,23 @@ export function CreditSimulatorModal({
     rateMode,
     rateInput,
     includeLifeInsurance,
+    lifeInsuranceMode,
     lifeInsurancePctMonthly,
     unemploymentInsuranceMonthly,
     propertyInsuranceMonthly,
     monthlyIncome,
-    monthlyExpenses
+    effectiveExpenses
   ]);
+
+  function handlePrefillPendingDebt() {
+    if (totalPendingDebt <= 0) return;
+    const nextValue =
+      currency === "COP"
+        ? String(Math.round(totalPendingDebt))
+        : String(Number(totalPendingDebt.toFixed(2)));
+    setPrincipal(nextValue);
+    setCreditor("Refinanciación deuda actual");
+  }
 
   async function handleSaveAsDebt(e: FormEvent) {
     e.preventDefault();
@@ -131,7 +169,7 @@ export function CreditSimulatorModal({
           <div>
             <h3 className="text-base font-bold text-slate-900">Simulador de crédito futuro</h3>
             <p className="text-xs text-slate-500">
-              Calcula cuota, intereses, seguros opcionales y el impacto en tu flujo mensual ({currency}).
+              Conectado a tu flujo real en {currency} · Período: {periodLabel} · Sin conversión TRM.
             </p>
           </div>
           <button
@@ -141,6 +179,33 @@ export function CreditSimulatorModal({
           >
             <X className="h-4 w-4" />
           </button>
+        </div>
+
+        <div className="mb-4 grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-4">
+          <div>
+            <span className="block text-[11px] text-slate-500">Ingreso neto</span>
+            <strong className="text-xs font-bold tabular-nums text-emerald-700">
+              {formatMoney(monthlyIncome, currency)}
+            </strong>
+          </div>
+          <div>
+            <span className="block text-[11px] text-slate-500">Gastos base</span>
+            <strong className="text-xs font-bold tabular-nums text-slate-800">
+              {formatMoney(monthlyExpenses, currency)}
+            </strong>
+          </div>
+          <div>
+            <span className="block text-[11px] text-slate-500">Fijos recurrentes</span>
+            <strong className="text-xs font-bold tabular-nums text-amber-800">
+              {formatMoney(recurringFixedExpenses, currency)}
+            </strong>
+          </div>
+          <div>
+            <span className="block text-[11px] text-slate-500">Deuda ({currency})</span>
+            <strong className="text-xs font-bold tabular-nums text-rose-700">
+              {formatMoney(totalPendingDebt, currency)}
+            </strong>
+          </div>
         </div>
 
         <form onSubmit={(e) => void handleSaveAsDebt(e)} className="space-y-4">
@@ -155,8 +220,20 @@ export function CreditSimulatorModal({
               />
             </label>
 
-            <label className="text-xs font-medium text-slate-600">
-              Monto a solicitar ({currency})
+            <div>
+              <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-600">
+                <span>Monto a solicitar ({currency})</span>
+                {totalPendingDebt > 0 && (
+                  <button
+                    type="button"
+                    onClick={handlePrefillPendingDebt}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:underline"
+                  >
+                    <Landmark className="h-3 w-3" />
+                    Usar deuda
+                  </button>
+                )}
+              </div>
               <input
                 type="number"
                 min={1}
@@ -166,7 +243,7 @@ export function CreditSimulatorModal({
                 onChange={(e) => setPrincipal(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none"
               />
-            </label>
+            </div>
 
             <label className="text-xs font-medium text-slate-600">
               Plazo (meses)
@@ -211,20 +288,33 @@ export function CreditSimulatorModal({
                 <ShieldCheck className="h-4 w-4 text-teal-700" />
                 Seguros opcionales (si conoces los datos)
               </span>
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={includeLifeInsurance}
-                  onChange={(e) => setIncludeLifeInsurance(e.target.checked)}
-                  className="rounded border-slate-300 text-teal-700"
-                />
-                Seguro de vida / deudor
-              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={includeLifeInsurance}
+                    onChange={(e) => setIncludeLifeInsurance(e.target.checked)}
+                    className="rounded border-slate-300 text-teal-700"
+                  />
+                  Seguro de vida / deudor
+                </label>
+                {includeLifeInsurance && (
+                  <select
+                    aria-label="Base de cálculo seguro de vida"
+                    value={lifeInsuranceMode}
+                    onChange={(e) => setLifeInsuranceMode(e.target.value as LifeInsuranceMode)}
+                    className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700"
+                  >
+                    <option value="decreasing">Saldo decreciente</option>
+                    <option value="initial">Capital inicial</option>
+                  </select>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="text-xs text-slate-600">
-                Vida (% mens. capital)
+                Vida (% mens. saldo)
                 <input
                   type="number"
                   min={0}
@@ -263,14 +353,15 @@ export function CreditSimulatorModal({
             </div>
 
             <p className="text-[11px] text-slate-500">
-              Nota: el seguro de vida se estima como porcentaje mensual sobre el capital inicial
-              (aproximación rápida, sin saldo decreciente).
+              {lifeInsuranceMode === "decreasing"
+                ? "Seguro de vida calculado mes a mes sobre el saldo decreciente (promedio mensual en la cuota)."
+                : "Seguro de vida estimado como porcentaje mensual sobre el capital inicial."}
             </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3 rounded-xl border border-teal-100 bg-teal-50/50 p-3.5 sm:grid-cols-4">
             <div>
-              <span className="block text-[11px] text-slate-500">Cuota total / mes</span>
+              <span className="block text-[11px] text-slate-500">Cuota prom. / mes</span>
               <strong className="text-sm font-bold tabular-nums text-teal-900">
                 {formatMoney(calc.totalMonthlyInstallment, currency)}
               </strong>
@@ -313,7 +404,7 @@ export function CreditSimulatorModal({
               </strong>
             </span>
             <span>
-              Balance tras cuota:{" "}
+              Balance tras cuota ({periodLabel.toLowerCase()}):{" "}
               <strong
                 className={`tabular-nums ${
                   calc.remainingAfterCredit >= 0 ? "text-emerald-700" : "text-rose-700"
