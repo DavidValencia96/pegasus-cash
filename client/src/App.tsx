@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Menu, Loader2 } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AuthPage } from "./modules/auth/AuthPage";
@@ -13,6 +13,34 @@ function AppShell() {
   const { user, checkingSession } = useAuth();
   const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [quickOpenSignal, setQuickOpenSignal] = useState(0);
+
+  useEffect(() => {
+    if (!user) return;
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key.toLowerCase() !== "n") return;
+
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable;
+
+      if (isTyping) return;
+
+      e.preventDefault();
+      if (activeTab !== "dashboard" && activeTab !== "transactions") {
+        setActiveTab("transactions");
+      }
+      setQuickOpenSignal((prev) => prev + 1);
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [user, activeTab]);
 
   if (checkingSession) {
     return (
@@ -45,9 +73,9 @@ function AppShell() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
-          {activeTab === "dashboard" && <DashboardPage />}
+          {activeTab === "dashboard" && <DashboardPage quickOpenSignal={quickOpenSignal} />}
           {activeTab === "categories" && <CategoriesPage />}
-          {activeTab === "transactions" && <TransactionsPage />}
+          {activeTab === "transactions" && <TransactionsPage quickOpenSignal={quickOpenSignal} />}
           {activeTab === "debts" && <DebtsPage />}
           {activeTab === "profile" && <ProfilePage />}
         </main>

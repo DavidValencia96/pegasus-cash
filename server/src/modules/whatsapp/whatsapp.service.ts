@@ -29,6 +29,10 @@ function normalizeAmount(raw: string): number | null {
   return amount;
 }
 
+function normalizeCurrency(raw: string | undefined): "COP" | "USD" {
+  return raw === "USD" ? "USD" : "COP";
+}
+
 export function parseWhatsappCommand(text: string): WhatsappAction | null {
   const clean = text.trim();
   const match = clean.match(/^(gasto|ingreso|tarjeta|tc|deuda|abono)\s+([\d.,]+)\s+(.+)$/i);
@@ -117,6 +121,7 @@ export async function processIncomingWhatsappMessage(params: {
   }
 
   const user = users[0];
+  const userCurrency = normalizeCurrency(user.currency);
   const parsed = parseWhatsappCommand(text);
 
   if (!parsed) {
@@ -134,7 +139,7 @@ export async function processIncomingWhatsappMessage(params: {
     return;
   }
 
-  const formattedAmount = parsed.amount.toLocaleString("es-CO");
+  const formattedAmount = parsed.amount.toLocaleString(userCurrency === "COP" ? "es-CO" : "en-US");
 
   if (parsed.kind === "transaction") {
     const id = crypto.randomUUID();
@@ -142,9 +147,9 @@ export async function processIncomingWhatsappMessage(params: {
     try {
       await pool.query(
         `INSERT INTO transactions
-           (id, user_id, category_id, type, amount, description, origin, idempotency_key)
-         VALUES (?, ?, NULL, ?, ?, ?, 'whatsapp', ?)`,
-        [id, user.id, parsed.type, parsed.amount, parsed.description, `wa_${messageId}`]
+           (id, user_id, category_id, type, amount, currency, description, origin, idempotency_key)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, 'whatsapp', ?)`,
+        [id, user.id, parsed.type, parsed.amount, userCurrency, parsed.description, `wa_${messageId}`]
       );
     } catch (err: unknown) {
       const mysqlErr = err as { code?: string };
@@ -155,7 +160,7 @@ export async function processIncomingWhatsappMessage(params: {
     const label = parsed.type === "ingreso" ? "Ingreso" : "Gasto";
     await sendWhatsappReply(
       from,
-      `${label} registrado en Pegasus-Cash:\n• Monto: $${formattedAmount} ${user.currency}\n• Descripción: ${parsed.description}`
+      `${label} registrado en Pegasus-Cash:\n• Monto: $${formattedAmount} ${userCurrency}\n• Descripción: ${parsed.description}`
     );
     return;
   }
@@ -170,7 +175,7 @@ export async function processIncomingWhatsappMessage(params: {
 
     await sendWhatsappReply(
       from,
-      `Deuda registrada en Pegasus-Cash:\n• Acreedor: ${parsed.creditor}\n• Total: $${formattedAmount} ${user.currency}\n• Estado: pendiente`
+      `Deuda registrada en Pegasus-Cash:\n• Acreedor: ${parsed.creditor}\n• Total: $${formattedAmount} ${userCurrency}\n• Estado: pendiente`
     );
     return;
   }
@@ -218,9 +223,16 @@ export async function processIncomingWhatsappMessage(params: {
     try {
       await conn.query(
         `INSERT INTO transactions
-           (id, user_id, category_id, type, amount, description, origin, idempotency_key)
-         VALUES (?, ?, NULL, 'gasto', ?, ?, 'whatsapp', ?)`,
-        [crypto.randomUUID(), user.id, parsed.amount, `Abono deuda: ${debt.creditor}`, `wa_${messageId}`]
+           (id, user_id, category_id, type, amount, currency, description, origin, idempotency_key)
+         VALUES (?, ?, NULL, 'gasto', ?, ?, ?, 'whatsapp', ?)`,
+        [
+          crypto.randomUUID(),
+          user.id,
+          parsed.amount,
+          userCurrency,
+          `Abono deuda: ${debt.creditor}`,
+          `wa_${messageId}`
+        ]
       );
     } catch (err: unknown) {
       const mysqlErr = err as { code?: string };
@@ -234,8 +246,8 @@ export async function processIncomingWhatsappMessage(params: {
       [
         `Abono registrado en Pegasus-Cash:`,
         `• Deuda: ${debt.creditor}`,
-        `• Abono: $${formattedAmount} ${user.currency}`,
-        `• Saldo pendiente: $${remaining.toLocaleString("es-CO")} ${user.currency}`,
+        `• Abono: $${formattedAmount} ${userCurrency}`,
+        `• Saldo pendiente: $${remaining.toLocaleString(userCurrency === "COP" ? "es-CO" : "en-US")} ${userCurrency}`,
         `• Estado: ${newStatus}`
       ].join("\n")
     );

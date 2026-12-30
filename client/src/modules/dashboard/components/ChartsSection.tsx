@@ -10,6 +10,8 @@ import {
   Cell,
   Legend
 } from "recharts";
+import { formatMoney } from "../../../lib/formatMoney";
+import type { CurrencyCode } from "../../transactions/types";
 
 export interface CategorySlice {
   name: string;
@@ -21,19 +23,10 @@ interface ChartsSectionProps {
   totalIncome: number;
   totalExpenses: number;
   expensesByCategory: CategorySlice[];
-  currency?: "COP" | "USD";
+  currency?: CurrencyCode;
 }
 
-function formatMoney(amount: number, currency: "COP" | "USD") {
-  const formatted = new Intl.NumberFormat(currency === "COP" ? "es-CO" : "en-US", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: currency === "COP" ? 0 : 2
-  }).format(amount);
-  return formatted.replace(/\u00a0/g, " ");
-}
-
-function formatAxisCompact(value: number, currency: "COP" | "USD") {
+function formatAxisCompact(value: number, currency: CurrencyCode) {
   const abs = Math.abs(value);
   if (currency === "COP") {
     if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
@@ -65,10 +58,12 @@ export function ChartsSection({
         <div className="mb-4 flex items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-slate-800">Ingresos vs. Gastos</h2>
-            <p className="text-xs text-slate-500">Comparativa directa del período activo</p>
+            <p className="text-xs text-slate-500">
+              Comparativa directa en {currency} del período activo
+            </p>
           </div>
-          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 tabular-nums">
-            Dif: {formatMoney(totalIncome - totalExpenses, currency)}
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium tabular-nums text-slate-600">
+            Dif: {formatMoney(totalIncome - totalExpenses, currency)} {currency}
           </span>
         </div>
         <div className="h-64">
@@ -95,15 +90,15 @@ export function ChartsSection({
         <div className="mb-4 flex items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-slate-800">Gastos por categoría</h2>
-            <p className="text-xs text-slate-500">Distribución porcentual del gasto</p>
+            <p className="text-xs text-slate-500">Distribución porcentual en {currency}</p>
           </div>
-          <span className="text-xs font-medium text-slate-500 tabular-nums">
+          <span className="text-xs font-medium tabular-nums text-slate-500">
             {categoryCount} {categoryCount === 1 ? "categoría" : "categorías"}
           </span>
         </div>
         {categoryCount === 0 ? (
           <div className="flex h-64 items-center justify-center text-sm text-slate-500">
-            Aún no hay gastos registrados en este período.
+            Aún no hay gastos en {currency} en este período.
           </div>
         ) : (
           <div className="h-64">

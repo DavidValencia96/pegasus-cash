@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const currencySchema = z.enum(["COP", "USD"]);
+
 const occurredAtSchema = z
   .string()
   .refine(
@@ -11,11 +13,21 @@ export const createTransactionSchema = z.object({
   categoryId: z.string().uuid().nullable().optional(),
   type: z.enum(["gasto", "ingreso"]),
   amount: z.coerce.number().positive().max(999999999.99),
+  currency: currencySchema.optional(),
+  fxRate: z.coerce.number().positive().max(99999999.999999).nullable().optional(),
   description: z.string().trim().min(2).max(255),
   occurredAt: occurredAtSchema.optional()
 }).strict();
 
-export const updateTransactionSchema = createTransactionSchema.partial().strict();
+export const updateTransactionSchema = z.object({
+  categoryId: z.string().uuid().nullable().optional(),
+  type: z.enum(["gasto", "ingreso"]).optional(),
+  amount: z.coerce.number().positive().max(999999999.99).optional(),
+  currency: currencySchema.optional(),
+  fxRate: z.coerce.number().positive().max(99999999.999999).nullable().optional(),
+  description: z.string().trim().min(2).max(255).optional(),
+  occurredAt: occurredAtSchema.optional()
+}).strict();
 
 export const transactionIdParamSchema = z.object({
   id: z.string().uuid()
@@ -23,6 +35,7 @@ export const transactionIdParamSchema = z.object({
 
 export const listTransactionsQuerySchema = z.object({
   type: z.enum(["gasto", "ingreso"]).optional(),
+  currency: currencySchema.optional(),
   categoryId: z.string().uuid().optional(),
   from: z.string().optional(),
   to: z.string().optional(),

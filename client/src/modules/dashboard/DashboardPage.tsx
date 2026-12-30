@@ -3,9 +3,12 @@ import { Calculator, Loader2 } from "lucide-react";
 import { apiRequest } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import type { Category } from "../categories/types";
-import type { Transaction } from "../transactions/types";
+import type { CurrencyCode, Transaction } from "../transactions/types";
 import type { Debt } from "../debts/types";
-import { SummaryCards } from "./components/SummaryCards";
+import { QuickCaptureFab } from "../transactions/components/QuickCaptureFab";
+import { QuickCaptureModal } from "../transactions/components/QuickCaptureModal";
+import { useQuickCapturePrefs } from "../transactions/hooks/useQuickCapturePrefs";
+import { SummaryCards, type CurrencyTotals } from "./components/SummaryCards";
 import { ChartsSection, type CategorySlice } from "./components/ChartsSection";
 import { BudgetComparisonTable } from "./components/BudgetComparisonTable";
 import { FinancialSimulatorCard } from "./components/FinancialSimulatorCard";
@@ -15,10 +18,19 @@ import { CreditSimulatorModal } from "./components/CreditSimulatorModal";
 type PeriodKey = "this_month" | "30d" | "all";
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
-export function DashboardPage() {
+interface DashboardPageProps {
+  quickOpenSignal?: number;
+}
+
+export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
   const { user } = useAuth();
-  const currency: "COP" | "USD" =
-    (user as { currency?: "COP" | "USD" } | null)?.currency === "USD" ? "USD" : "COP";
+  const defaultCurrency: CurrencyCode =
+    (user as { currency?: CurrencyCode } | null)?.currency === "USD" ? "USD" : "COP";
+
+  const { prefs, savePrefs } = useQuickCapturePrefs(user?.id, defaultCurrency);
+  const [activeCurrency, setActiveCurrency] = useState<CurrencyCode>(
+    prefs.lastCurrency || defaultCurrency
+  );
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -26,9 +38,26 @@ export function DashboardPage() {
   const [period, setPeriod] = useState<PeriodKey>("all");
   const [anchorNowMs, setAnchorNowMs] = useState<number>(0);
   const [creditModalOpen, setCreditModalOpen] = useState(false);
+  const [manualQuickOpen, setManualQuickOpen] = useState(false);
+  const [dismissedSignal, setDismissedSignal] = useState(0);
   const [toast, setToast] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  const signalQuickOpen = quickOpenSignal > 0 && quickOpenSignal !== dismissedSignal;
+  const quickOpen = manualQuickOpen || signalQuickOpen;
+
+  function closeQuickCapture() {
+    setManualQuickOpen(false);
+    if (quickOpenSignal > 0) {
+      setDismissedSignal(quickOpenSignal);
+    }
+  }
+
+  function handleSelectCurrency(nextCurrency: CurrencyCode) {
+    setActiveCurrency(nextCurrency);
+    savePrefs({ ...prefs, lastCurrency: nextCurrency });
+  }
 
   useEffect(() => {
     let active = true;
@@ -74,24 +103,30 @@ export function DashboardPage() {
   }, [transactions, period, anchorNowMs]);
 
   const summary = useMemo(() => {
-    let totalIncome = 0;
-    let totalExpenses = 0;
+    const totalsByCurrency: Record<CurrencyCode, CurrencyTotals> = {
+      COP: { income: 0, expenses: 0 },
+      USD: { income: 0, expenses: 0 }
+    };
     const categoryTotals = new Map<string, CategorySlice>();
 
     for (const tx of filteredTransactions) {
       const amount = Number(tx.amount) || 0;
+      const txCurrency: CurrencyCode = tx.currency === "USD" ? "USD" : "COP";
+
       if (tx.type === "ingreso") {
-        totalIncome += amount;
+        totalsByCurrency[txCurrency].income += amount;
       } else {
-        totalExpenses += amount;
-        const label = tx.category_name ?? "Sin categoría";
-        const color = tx.category_color ?? "#94a3b8";
-        const prev = categoryTotals.get(label);
-        categoryTotals.set(label, {
-          name: label,
-          value: (prev?.value ?? 0) + amount,
-          color
-        });
+        totalsByCurrency[txCurrency].expenses += amount;
+        if (txCurrency === activeCurrency) {
+          const label = tx.category_name ?? "Sin categoría";
+          const color = tx.category_color ?? "#94a3b8";
+          const prev = categoryTotals.get(label);
+          categoryTotals.set(label, {
+            name: label,
+            value: (prev?.value ?? 0) + amount,
+            color
+          });
+        }
       }
     }
 
@@ -104,8 +139,16 @@ export function DashboardPage() {
       (a, b) => b.value - a.value
     );
 
-    return { totalIncome, totalExpenses, totalPendingDebt, expensesByCategory };
-  }, [filteredTransactions, debts]);
+    const activeTotals = totalsByCurrency[activeCurrency];
+
+    return {
+      totalIncome: activeTotals.income,
+      totalExpenses: activeTotals.expenses,
+      totalPendingDebt,
+      expensesByCategory,
+      totalsByCurrency
+    };
+  }, [filteredTransactions, debts, activeCurrency]);
 
   if (loading) {
     return (
@@ -116,7 +159,7 @@ export function DashboardPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-16">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Resumen</h1>
@@ -124,6 +167,27 @@ export function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Moneda activa del panel"
+            className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5"
+          >
+            {(["COP", "USD"] as const).map((code) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => handleSelectCurrency(code)}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
+                  activeCurrency === code
+                    ? "bg-teal-700 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {code}
+              </button>
+            ))}
+          </div>
+
           <select
             value={period}
             onChange={(e) => {
@@ -161,20 +225,21 @@ export function DashboardPage() {
         totalIncome={summary.totalIncome}
         totalExpenses={summary.totalExpenses}
         totalPendingDebt={summary.totalPendingDebt}
-        currency={currency}
+        currency={activeCurrency}
+        totalsByCurrency={summary.totalsByCurrency}
       />
 
       <ChartsSection
         totalIncome={summary.totalIncome}
         totalExpenses={summary.totalExpenses}
         expensesByCategory={summary.expensesByCategory}
-        currency={currency}
+        currency={activeCurrency}
       />
 
       <BudgetComparisonTable
         categories={categories}
         transactions={filteredTransactions}
-        currency={currency}
+        currency={activeCurrency}
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -182,14 +247,14 @@ export function DashboardPage() {
           monthlyIncome={summary.totalIncome}
           monthlyExpenses={summary.totalExpenses}
           totalPendingDebt={summary.totalPendingDebt}
-          currency={currency}
+          currency={activeCurrency}
           onOpenCreditModal={() => setCreditModalOpen(true)}
         />
 
         <RecentActivityCard
           transactions={filteredTransactions}
           debts={debts}
-          currency={currency}
+          currency={activeCurrency}
         />
       </div>
 
@@ -197,7 +262,7 @@ export function DashboardPage() {
         <CreditSimulatorModal
           monthlyIncome={summary.totalIncome}
           monthlyExpenses={summary.totalExpenses}
-          currency={currency}
+          currency={activeCurrency}
           onClose={() => setCreditModalOpen(false)}
           onDebtCreated={(created) => {
             setDebts((prev) => [created, ...prev]);
@@ -205,6 +270,26 @@ export function DashboardPage() {
           }}
         />
       )}
+
+      <QuickCaptureFab onClick={() => setManualQuickOpen(true)} />
+
+      <QuickCaptureModal
+        key={`${quickOpenSignal}-${prefs.lastType}-${prefs.lastCategoryId ?? ""}-${prefs.lastCurrency}`}
+        isOpen={quickOpen}
+        categories={categories}
+        defaultCurrency={defaultCurrency}
+        prefs={prefs}
+        onClose={closeQuickCapture}
+        onSaved={(created, nextPrefs) => {
+          savePrefs(nextPrefs);
+          if (created.currency === "COP" || created.currency === "USD") {
+            setActiveCurrency(created.currency);
+          }
+          setAnchorNowMs(Date.now());
+          setTransactions((prev) => [created, ...prev]);
+          showToast("Movimiento registrado con captura rápida.");
+        }}
+      />
     </div>
   );
 }

@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import { pool } from "../../config/db.js";
 
+export type CurrencyCode = "COP" | "USD";
+
 export interface TransactionRow extends RowDataPacket {
   id: string;
   category_id: string | null;
@@ -10,6 +12,8 @@ export interface TransactionRow extends RowDataPacket {
   category_color: string | null;
   type: "gasto" | "ingreso";
   amount: string;
+  currency: CurrencyCode;
+  fx_rate: string | null;
   description: string;
   occurred_at: Date;
   origin: "web" | "whatsapp";
@@ -32,10 +36,20 @@ async function ensureCategoryOwnership(userId: string, categoryId: string): Prom
   return rows.length > 0;
 }
 
+async function getUserDefaultCurrency(userId: string): Promise<CurrencyCode> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT currency FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+    [userId]
+  );
+  const raw = rows[0]?.currency;
+  return raw === "USD" ? "USD" : "COP";
+}
+
 export async function listTransactions(
   userId: string,
   filters: {
     type?: "gasto" | "ingreso" | undefined;
+    currency?: CurrencyCode | undefined;
     categoryId?: string | undefined;
     from?: string | undefined;
     to?: string | undefined;
@@ -52,6 +66,10 @@ export async function listTransactions(
   if (filters.type) {
     conditions.push("t.type = ?");
     params.push(filters.type);
+  }
+  if (filters.currency) {
+    conditions.push("t.currency = ?");
+    params.push(filters.currency);
   }
   if (filters.categoryId) {
     conditions.push("t.category_id = ?");
@@ -70,8 +88,8 @@ export async function listTransactions(
 
   const [rows] = await pool.query<TransactionRow[]>(
     `SELECT t.id, t.category_id, c.name AS category_name, c.icon AS category_icon,
-            c.color AS category_color, t.type, t.amount, t.description,
-            t.occurred_at, t.origin, t.created_at
+            c.color AS category_color, t.type, t.amount, t.currency, t.fx_rate,
+            t.description, t.occurred_at, t.origin, t.created_at
      FROM transactions t
      LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id AND c.deleted_at IS NULL
      WHERE ${conditions.join(" AND ")}
@@ -89,6 +107,8 @@ export async function createTransaction(
     categoryId?: string | null | undefined;
     type: "gasto" | "ingreso";
     amount: number;
+    currency?: CurrencyCode | undefined;
+    fxRate?: number | null | undefined;
     description: string;
     occurredAt?: string | undefined;
   }
@@ -100,17 +120,30 @@ export async function createTransaction(
 
   const id = crypto.randomUUID();
   const occurredAt = parseOccurredAt(input.occurredAt);
+  const currency = input.currency ?? (await getUserDefaultCurrency(userId));
+  const fxRate = input.fxRate ?? null;
 
   await pool.query(
-    `INSERT INTO transactions (id, user_id, category_id, type, amount, description, occurred_at, origin)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'web')`,
-    [id, userId, input.categoryId ?? null, input.type, input.amount, input.description.trim(), occurredAt]
+    `INSERT INTO transactions
+       (id, user_id, category_id, type, amount, currency, fx_rate, description, occurred_at, origin)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'web')`,
+    [
+      id,
+      userId,
+      input.categoryId ?? null,
+      input.type,
+      input.amount,
+      currency,
+      fxRate,
+      input.description.trim(),
+      occurredAt
+    ]
   );
 
   const [rows] = await pool.query<TransactionRow[]>(
     `SELECT t.id, t.category_id, c.name AS category_name, c.icon AS category_icon,
-            c.color AS category_color, t.type, t.amount, t.description,
-            t.occurred_at, t.origin, t.created_at
+            c.color AS category_color, t.type, t.amount, t.currency, t.fx_rate,
+            t.description, t.occurred_at, t.origin, t.created_at
      FROM transactions t
      LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id AND c.deleted_at IS NULL
      WHERE t.id = ? AND t.user_id = ? LIMIT 1`,
@@ -126,6 +159,8 @@ export async function updateTransaction(
     categoryId?: string | null | undefined;
     type?: "gasto" | "ingreso" | undefined;
     amount?: number | undefined;
+    currency?: CurrencyCode | undefined;
+    fxRate?: number | null | undefined;
     description?: string | undefined;
     occurredAt?: string | undefined;
   }
@@ -140,6 +175,8 @@ export async function updateTransaction(
      SET category_id = CASE WHEN ? THEN ? ELSE category_id END,
          type = COALESCE(?, type),
          amount = COALESCE(?, amount),
+         currency = COALESCE(?, currency),
+         fx_rate = CASE WHEN ? THEN ? ELSE fx_rate END,
          description = COALESCE(?, description),
          occurred_at = COALESCE(?, occurred_at)
      WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
@@ -148,6 +185,9 @@ export async function updateTransaction(
       input.categoryId ?? null,
       input.type ?? null,
       input.amount ?? null,
+      input.currency ?? null,
+      input.fxRate !== undefined,
+      input.fxRate ?? null,
       input.description ? input.description.trim() : null,
       input.occurredAt ? parseOccurredAt(input.occurredAt) : null,
       txId,
@@ -159,8 +199,8 @@ export async function updateTransaction(
 
   const [rows] = await pool.query<TransactionRow[]>(
     `SELECT t.id, t.category_id, c.name AS category_name, c.icon AS category_icon,
-            c.color AS category_color, t.type, t.amount, t.description,
-            t.occurred_at, t.origin, t.created_at
+            c.color AS category_color, t.type, t.amount, t.currency, t.fx_rate,
+            t.description, t.occurred_at, t.origin, t.created_at
      FROM transactions t
      LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id AND c.deleted_at IS NULL
      WHERE t.id = ? AND t.user_id = ? LIMIT 1`,

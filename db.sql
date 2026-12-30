@@ -128,3 +128,23 @@ CREATE TABLE IF NOT EXISTS login_history (
     INDEX idx_user_login (user_id, created_at DESC),
     CONSTRAINT fk_login_history_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+USE finanzas_app;
+
+-- 1. Divisa real del movimiento + tasa de referencia opcional al momento del registro
+ALTER TABLE transactions
+  ADD COLUMN currency CHAR(3) NOT NULL DEFAULT 'COP' AFTER amount,
+  ADD COLUMN fx_rate DECIMAL(14, 6) NULL AFTER currency,
+  ADD INDEX idx_tx_user_currency (user_id, currency, occurred_at);
+
+-- 2. (Opcional) Histórico de tasas de cambio para auditoría / conversión reproducible
+CREATE TABLE IF NOT EXISTS exchange_rates (
+    id            CHAR(36) PRIMARY KEY,
+    base_currency CHAR(3) NOT NULL,
+    quote_currency CHAR(3) NOT NULL,
+    rate          DECIMAL(14, 6) NOT NULL,
+    effective_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    source        VARCHAR(40) NOT NULL DEFAULT 'manual',
+    INDEX idx_fx_pair_date (base_currency, quote_currency, effective_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

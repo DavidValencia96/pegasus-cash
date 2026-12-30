@@ -1,19 +1,20 @@
 import { Pencil, Trash2 } from "lucide-react";
-import type { Transaction } from "../types";
+import type { CurrencyCode, Transaction } from "../types";
 
 interface TransactionTableProps {
   items: Transaction[];
-  currency?: "COP" | "USD";
+  currency?: CurrencyCode;
   onEdit: (tx: Transaction) => void;
   onDelete: (id: string) => void;
 }
 
-function formatMoney(amount: number | string, currency: "COP" | "USD") {
-  return new Intl.NumberFormat(currency === "COP" ? "es-CO" : "en-US", {
+function formatMoney(amount: number | string, currency: CurrencyCode) {
+  const formatted = new Intl.NumberFormat(currency === "COP" ? "es-CO" : "en-US", {
     style: "currency",
     currency,
     maximumFractionDigits: currency === "COP" ? 0 : 2
-  }).format(Number(amount));
+  }).format(Number(amount) || 0);
+  return formatted.replace(/\u00a0/g, " ");
 }
 
 export function TransactionTable({
@@ -51,6 +52,7 @@ export function TransactionTable({
           <tbody className="divide-y divide-slate-100">
             {items.map((tx) => {
               const isIncome = tx.type === "ingreso";
+              const rowCurrency: CurrencyCode = tx.currency === "USD" ? "USD" : currency;
               return (
                 <tr key={tx.id} className="hover:bg-slate-50/70">
                   <td className="px-4 py-3 font-medium text-slate-800">{tx.description}</td>
@@ -76,7 +78,8 @@ export function TransactionTable({
                     }`}
                   >
                     {isIncome ? "+" : "-"}
-                    {formatMoney(tx.amount, currency)}
+                    {formatMoney(tx.amount, rowCurrency)}{" "}
+                    <span className="text-[11px] font-medium text-slate-400">{rowCurrency}</span>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1">

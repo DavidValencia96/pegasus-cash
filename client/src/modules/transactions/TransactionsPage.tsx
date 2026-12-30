@@ -7,6 +7,9 @@ import { TransactionForm } from "./components/TransactionForm";
 import { TransactionFilters } from "./components/TransactionFilters";
 import { TransactionTable } from "./components/TransactionTable";
 import { TransactionEditModal } from "./components/TransactionEditModal";
+import { QuickCaptureFab } from "./components/QuickCaptureFab";
+import { QuickCaptureModal } from "./components/QuickCaptureModal";
+import { useQuickCapturePrefs, type CurrencyCode } from "./hooks/useQuickCapturePrefs";
 import type {
   DateRangeFilter,
   PeriodFilter,
@@ -25,10 +28,17 @@ function toLocalDayKey(value: string): string {
   return `${year}-${month}-${day}`;
 }
 
-export function TransactionsPage() {
+interface TransactionsPageProps {
+  quickOpenSignal?: number;
+}
+
+export function TransactionsPage({ quickOpenSignal = 0 }: TransactionsPageProps) {
   const { user } = useAuth();
-  const currency: "COP" | "USD" =
-    (user as { currency?: "COP" | "USD" } | null)?.currency === "USD" ? "USD" : "COP";
+  const defaultCurrency: CurrencyCode =
+    (user as { currency?: CurrencyCode } | null)?.currency === "USD" ? "USD" : "COP";
+
+  const { prefs, savePrefs } = useQuickCapturePrefs(user?.id, defaultCurrency);
+  const currency: CurrencyCode = prefs.lastCurrency || defaultCurrency;
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -37,9 +47,21 @@ export function TransactionsPage() {
   const [dateRange, setDateRange] = useState<DateRangeFilter>({ from: "", to: "" });
   const [anchorTimeMs, setAnchorTimeMs] = useState<number>(0);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [manualQuickOpen, setManualQuickOpen] = useState(false);
+  const [dismissedSignal, setDismissedSignal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
+
+  const signalQuickOpen = quickOpenSignal > 0 && quickOpenSignal !== dismissedSignal;
+  const quickOpen = manualQuickOpen || signalQuickOpen;
+
+  function closeQuickCapture() {
+    setManualQuickOpen(false);
+    if (quickOpenSignal > 0) {
+      setDismissedSignal(quickOpenSignal);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -122,7 +144,7 @@ export function TransactionsPage() {
   }, [periodItems, typeFilter]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-16">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Movimientos</h1>
@@ -146,8 +168,11 @@ export function TransactionsPage() {
       />
 
       <TransactionForm
+        key={`${prefs.lastType}-${prefs.lastCategoryId ?? ""}-${prefs.lastCurrency}`}
         categories={categories}
-        currency={currency}
+        currency={defaultCurrency}
+        prefs={prefs}
+        onPrefsChange={savePrefs}
         onCreated={(created) => {
           setAnchorTimeMs(Date.now());
           setTransactions((prev) => [created, ...prev]);
@@ -190,6 +215,23 @@ export function TransactionsPage() {
           }}
         />
       )}
+
+      <QuickCaptureFab onClick={() => setManualQuickOpen(true)} />
+
+      <QuickCaptureModal
+        key={`${quickOpenSignal}-${prefs.lastType}-${prefs.lastCategoryId ?? ""}-${prefs.lastCurrency}`}
+        isOpen={quickOpen}
+        categories={categories}
+        defaultCurrency={defaultCurrency}
+        prefs={prefs}
+        onClose={closeQuickCapture}
+        onSaved={(created, nextPrefs) => {
+          savePrefs(nextPrefs);
+          setAnchorTimeMs(Date.now());
+          setTransactions((prev) => [created, ...prev]);
+          showToast("Movimiento registrado con captura rápida.");
+        }}
+      />
     </div>
   );
 }

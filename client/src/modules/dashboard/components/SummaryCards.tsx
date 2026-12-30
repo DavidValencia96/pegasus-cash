@@ -1,40 +1,46 @@
 import { ArrowDownLeft, ArrowUpRight, Wallet, CreditCard } from "lucide-react";
+import { formatMoney } from "../../../lib/formatMoney";
+import type { CurrencyCode } from "../../transactions/types";
+
+export interface CurrencyTotals {
+  income: number;
+  expenses: number;
+}
 
 interface SummaryCardsProps {
   totalIncome: number;
   totalExpenses: number;
   totalPendingDebt: number;
-  currency?: "COP" | "USD";
-}
-
-function formatMoney(amount: number, currency: "COP" | "USD") {
-  const formatted = new Intl.NumberFormat(currency === "COP" ? "es-CO" : "en-US", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: currency === "COP" ? 0 : 2
-  }).format(amount);
-  return formatted.replace(/\u00a0/g, " ");
+  currency?: CurrencyCode;
+  totalsByCurrency: Record<CurrencyCode, CurrencyTotals>;
 }
 
 export function SummaryCards({
   totalIncome,
   totalExpenses,
   totalPendingDebt,
-  currency = "COP"
+  currency = "COP",
+  totalsByCurrency
 }: SummaryCardsProps) {
+  const secondaryCurrency: CurrencyCode = currency === "COP" ? "USD" : "COP";
   const balance = totalIncome - totalExpenses;
   const savingsRate =
     totalIncome > 0 ? Math.max(((totalIncome - totalExpenses) / totalIncome) * 100, -100) : 0;
   const debtLoad = totalIncome > 0 ? (totalPendingDebt / totalIncome) * 100 : 0;
 
+  const secondaryIncome = totalsByCurrency[secondaryCurrency].income;
+  const secondaryExpenses = totalsByCurrency[secondaryCurrency].expenses;
+  const secondaryBalance = secondaryIncome - secondaryExpenses;
+
   const cards = [
     {
       label: "Ingresos totales",
       value: totalIncome,
+      secondaryText: `${secondaryCurrency}: ${formatMoney(secondaryIncome, secondaryCurrency)}`,
       subtext:
         totalIncome > 0
-          ? `Tasa de ahorro: ${savingsRate.toFixed(1)}%`
-          : "Sin ingresos en el período",
+          ? `Tasa de ahorro (${currency}): ${savingsRate.toFixed(1)}%`
+          : `Sin ingresos en ${currency}`,
       badge: "Flujo",
       badgeClass: "bg-emerald-50 text-emerald-700",
       icon: ArrowDownLeft,
@@ -44,10 +50,11 @@ export function SummaryCards({
     {
       label: "Gastos totales",
       value: totalExpenses,
+      secondaryText: `${secondaryCurrency}: ${formatMoney(secondaryExpenses, secondaryCurrency)}`,
       subtext:
         totalIncome > 0
-          ? `${((totalExpenses / totalIncome) * 100).toFixed(1)}% de tus ingresos`
-          : "Sin base de ingresos",
+          ? `${((totalExpenses / totalIncome) * 100).toFixed(1)}% de tus ingresos (${currency})`
+          : `Sin base en ${currency}`,
       badge: "Egresos",
       badgeClass: "bg-rose-50 text-rose-700",
       icon: ArrowUpRight,
@@ -57,16 +64,18 @@ export function SummaryCards({
     {
       label: "Balance neto",
       value: balance,
-      subtext: balance >= 0 ? "Superávit en el período" : "Déficit en el período",
+      secondaryText: `${secondaryCurrency}: ${formatMoney(secondaryBalance, secondaryCurrency)}`,
+      subtext: balance >= 0 ? `Superávit en ${currency}` : `Déficit en ${currency}`,
       badge: balance >= 0 ? "Saludable" : "Alerta",
       badgeClass: balance >= 0 ? "bg-teal-50 text-teal-700" : "bg-rose-50 text-rose-700",
       icon: Wallet,
       color: balance >= 0 ? "text-teal-700" : "text-rose-700",
-      bg: balance >= 0 ? "bg-teal-50" : "bg-rose-50"
+      bg: "bg-teal-50"
     },
     {
       label: "Deuda pendiente",
       value: totalPendingDebt,
+      secondaryText: `Referencia en ${currency}`,
       subtext:
         totalIncome > 0
           ? `Carga vs. ingreso: ${debtLoad.toFixed(1)}%`
@@ -101,9 +110,12 @@ export function SummaryCards({
                 <div className="min-w-0">
                   <p className="truncate text-xs font-medium text-slate-500">{card.label}</p>
                   <p
-                    className={`break-words text-base font-bold tabular-nums leading-tight sm:text-lg ${card.color}`}
+                    className={`whitespace-nowrap text-base font-bold tabular-nums leading-tight sm:text-lg ${card.color}`}
                   >
                     {formatMoney(card.value, currency)}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] font-medium tabular-nums text-slate-400">
+                    {card.secondaryText}
                   </p>
                 </div>
               </div>
@@ -113,7 +125,7 @@ export function SummaryCards({
                 {card.badge}
               </span>
             </div>
-            <p className="mt-2.5 text-xs text-slate-500 tabular-nums">{card.subtext}</p>
+            <p className="mt-2.5 text-xs tabular-nums text-slate-500">{card.subtext}</p>
           </div>
         );
       })}

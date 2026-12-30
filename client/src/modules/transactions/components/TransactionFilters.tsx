@@ -1,4 +1,10 @@
-import type { DateRangeFilter, PeriodFilter, TransactionFilterType } from "../types";
+import { formatMoney } from "../../../lib/formatMoney";
+import type {
+  CurrencyCode,
+  DateRangeFilter,
+  PeriodFilter,
+  TransactionFilterType
+} from "../types";
 
 interface TransactionFiltersProps {
   typeFilter: TransactionFilterType;
@@ -9,15 +15,7 @@ interface TransactionFiltersProps {
   onChangeDateRange: (range: DateRangeFilter) => void;
   incomeTotal: number;
   expenseTotal: number;
-  currency?: "COP" | "USD";
-}
-
-function formatMoney(amount: number, currency: "COP" | "USD") {
-  return new Intl.NumberFormat(currency === "COP" ? "es-CO" : "en-US", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: currency === "COP" ? 0 : 2
-  }).format(amount);
+  currency?: CurrencyCode;
 }
 
 export function TransactionFilters({
@@ -115,7 +113,7 @@ export function TransactionFilters({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Ingresos del filtro</span>
+            <span>Ingresos del filtro ({currency})</span>
             <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
               Ingresos
             </span>
@@ -127,7 +125,7 @@ export function TransactionFilters({
 
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Gastos del filtro</span>
+            <span>Gastos del filtro ({currency})</span>
             <span className="rounded-full bg-rose-50 px-2 py-0.5 font-medium text-rose-700">
               Gastos
             </span>
@@ -139,7 +137,7 @@ export function TransactionFilters({
 
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Neto del período</span>
+            <span>Neto del período ({currency})</span>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
               Balance
             </span>
