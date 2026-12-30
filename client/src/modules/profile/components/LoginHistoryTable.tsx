@@ -11,6 +11,42 @@ interface Props {
 
 const PAGE_SIZE = 10;
 
+function formatUserAgent(ua?: string | null): string {
+  if (!ua) return "No disponible";
+
+  const os = /Windows/i.test(ua)
+    ? "Windows"
+    : /Mac OS X|Macintosh/i.test(ua)
+      ? "macOS"
+      : /Android/i.test(ua)
+        ? "Android"
+        : /iPhone|iPad|iPod/i.test(ua)
+          ? "iOS"
+          : /Linux/i.test(ua)
+            ? "Linux"
+            : null;
+
+  const edgeMatch = /Edg\/(\d+)/i.exec(ua);
+  const chromeMatch = /Chrome\/(\d+)/i.exec(ua);
+  const firefoxMatch = /Firefox\/(\d+)/i.exec(ua);
+  const safariMatch = /Version\/(\d+).*Safari/i.exec(ua);
+
+  const browser = edgeMatch
+    ? `Edge ${edgeMatch[1]}`
+    : chromeMatch
+      ? `Chrome ${chromeMatch[1]}`
+      : firefoxMatch
+        ? `Firefox ${firefoxMatch[1]}`
+        : safariMatch
+          ? `Safari ${safariMatch[1]}`
+          : null;
+
+  if (browser && os) return `${browser} · ${os}`;
+  if (browser) return browser;
+  if (os) return os;
+  return ua;
+}
+
 export function LoginHistoryTable({
   items,
   hasMore,
@@ -31,7 +67,7 @@ export function LoginHistoryTable({
   const endIndex = Math.min(currentPage * PAGE_SIZE, items.length);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-slate-900">Historial de Accesos</h2>
@@ -41,13 +77,65 @@ export function LoginHistoryTable({
         </div>
 
         {items.length > 0 && (
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 tabular-nums">
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium tabular-nums text-slate-600">
             {items.length} {items.length === 1 ? "registro" : "registros"}
           </span>
         )}
       </div>
 
-      <div className="overflow-x-auto">
+      {/* Vista móvil en tarjetas */}
+      <div className="space-y-3 md:hidden">
+        {paginatedItems.length === 0 ? (
+          <div className="rounded-xl border border-slate-100 bg-slate-50 p-6 text-center text-xs text-slate-500">
+            Aún no hay registros de acceso.
+          </div>
+        ) : (
+          paginatedItems.map((row) => {
+            const isOk = row.status === "Exitoso";
+            const summary = formatUserAgent(row.user_agent);
+            const locationDevice =
+              [row.location, row.device_info].filter(Boolean).join(" · ") ||
+              "No disponible";
+
+            return (
+              <div
+                key={row.id}
+                className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium tabular-nums text-slate-900">
+                    {new Date(row.created_at).toLocaleString("es-CO")}
+                  </span>
+                  <span
+                    className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                      isOk
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {isOk ? "Exitoso" : "Intento fallido"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                  <span className="font-mono text-[11px] text-slate-500">
+                    {row.ip_address}
+                  </span>
+                  <span className="truncate">{locationDevice}</span>
+                </div>
+                <p
+                  title={row.user_agent || undefined}
+                  className="truncate text-[11px] text-slate-500"
+                >
+                  {summary}
+                </p>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Vista escritorio en tabla */}
+      <div className="hidden overflow-x-auto md:block">
         <table className="w-full border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-xs font-medium text-slate-500">
@@ -68,6 +156,7 @@ export function LoginHistoryTable({
             ) : (
               paginatedItems.map((row) => {
                 const isOk = row.status === "Exitoso";
+                const summary = formatUserAgent(row.user_agent);
                 return (
                   <tr key={row.id} className="text-slate-700 hover:bg-slate-50/70">
                     <td className="whitespace-nowrap py-3 pr-4 text-xs tabular-nums">
@@ -91,8 +180,11 @@ export function LoginHistoryTable({
                         {isOk ? "Exitoso" : "Intento fallido"}
                       </span>
                     </td>
-                    <td className="max-w-md truncate py-3 text-xs text-slate-600">
-                      {row.user_agent || "No disponible"}
+                    <td
+                      title={row.user_agent || undefined}
+                      className="max-w-xs truncate py-3 text-xs text-slate-600"
+                    >
+                      {summary}
                     </td>
                   </tr>
                 );
@@ -103,7 +195,7 @@ export function LoginHistoryTable({
       </div>
 
       {items.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-600">
+        <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
           <span className="tabular-nums">
             Mostrando {startIndex}–{endIndex} de {items.length} cargados
           </span>
@@ -113,7 +205,9 @@ export function LoginHistoryTable({
               <>
                 <button
                   type="button"
-                  onClick={() => setPage((prev) => Math.max(1, Math.min(prev, totalPages) - 1))}
+                  onClick={() =>
+                    setPage((prev) => Math.max(1, Math.min(prev, totalPages) - 1))
+                  }
                   disabled={currentPage <= 1}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                 >

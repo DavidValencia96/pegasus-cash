@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { X, Loader2 } from "lucide-react";
 import { apiRequest } from "../../../lib/api";
-import type { Debt } from "../types";
+import type { Debt, DebtCurrency } from "../types";
 
 interface DebtEditModalProps {
   debt: Debt;
-  currency?: "COP" | "USD";
+  currency?: DebtCurrency;
   onClose: () => void;
   onSaved: (updated: Debt) => void;
 }
@@ -14,23 +14,49 @@ function parseDecimal(raw: string): number {
   return Number(raw.trim().replace(",", "."));
 }
 
+function normalizeNumericInput(raw: string | number): string {
+  const num = Number(String(raw).trim().replace(",", "."));
+  return Number.isFinite(num) ? String(num) : "0";
+}
+
+function toDateInputValue(raw: string | null): string {
+  if (!raw) return "";
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw.trim());
+  return match ? match[1]! : raw.slice(0, 10);
+}
+
 export function DebtEditModal({
   debt,
   currency = "COP",
   onClose,
   onSaved
 }: DebtEditModalProps) {
+  const [debtCurrency, setDebtCurrency] = useState<DebtCurrency>(
+    debt.currency ?? currency
+  );
   const [creditor, setCreditor] = useState(debt.creditor);
-  const [totalAmount, setTotalAmount] = useState(String(debt.total_amount));
-  const [paidAmount, setPaidAmount] = useState(String(debt.paid_amount));
-  const [dueDate, setDueDate] = useState(debt.due_date ? debt.due_date.slice(0, 10) : "");
+  const [totalAmount, setTotalAmount] = useState(() =>
+    normalizeNumericInput(debt.total_amount)
+  );
+  const [paidAmount, setPaidAmount] = useState(() =>
+    normalizeNumericInput(debt.paid_amount)
+  );
+  const [dueDate, setDueDate] = useState(() => toDateInputValue(debt.due_date));
   const [notes, setNotes] = useState(debt.notes ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const amountStep = debtCurrency === "USD" ? "0.01" : "1";
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
+
+    const trimmedCreditor = creditor.trim();
+    if (trimmedCreditor.length < 2) {
+      setError("El acreedor debe tener al menos 2 caracteres.");
+      return;
+    }
 
     const total = parseDecimal(totalAmount);
     const paid = parseDecimal(paidAmount);
@@ -48,7 +74,8 @@ export function DebtEditModal({
     const res = await apiRequest<Debt>(`/api/debts/${debt.id}`, {
       method: "PATCH",
       body: JSON.stringify({
-        creditor: creditor.trim(),
+        creditor: trimmedCreditor,
+        currency: debtCurrency,
         totalAmount: total,
         paidAmount: paid,
         dueDate: dueDate || null,
@@ -67,48 +94,73 @@ export function DebtEditModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Editar deuda"
+    >
       <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-lg">
         <div className="mb-4 flex items-center justify-between">
           <div>
             <h3 className="text-base font-semibold text-slate-900">Editar deuda</h3>
             <p className="text-xs text-slate-500">
-              Ajusta acreedor, montos, vencimiento o notas.
+              Ajusta acreedor, moneda, montos, vencimiento o notas.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Cerrar modal"
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Acreedor</label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              maxLength={100}
-              value={creditor}
-              onChange={(e) => setCreditor(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
-            />
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                Acreedor
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={100}
+                value={creditor}
+                onChange={(e) => setCreditor(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                Moneda
+              </label>
+              <select
+                value={debtCurrency}
+                onChange={(e) => setDebtCurrency(e.target.value as DebtCurrency)}
+                aria-label="Moneda de la deuda"
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-medium text-slate-800 focus:border-teal-600 focus:outline-none"
+              >
+                <option value="COP">COP</option>
+                <option value="USD">USD</option>
+              </select>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">
-                Monto total ({currency})
+                Monto total ({debtCurrency})
               </label>
               <input
                 type="number"
                 required
-                min="1"
-                step="0.01"
+                min={amountStep}
+                step={amountStep}
                 value={totalAmount}
                 onChange={(e) => setTotalAmount(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
@@ -117,13 +169,13 @@ export function DebtEditModal({
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">
-                Abonado ({currency})
+                Abonado ({debtCurrency})
               </label>
               <input
                 type="number"
                 required
                 min="0"
-                step="0.01"
+                step={amountStep}
                 value={paidAmount}
                 onChange={(e) => setPaidAmount(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
@@ -145,7 +197,9 @@ export function DebtEditModal({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Nota</label>
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                Nota
+              </label>
               <input
                 type="text"
                 maxLength={255}

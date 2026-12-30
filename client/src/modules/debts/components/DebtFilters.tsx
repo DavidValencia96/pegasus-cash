@@ -21,6 +21,17 @@ function formatMoney(amount: number, currency: "COP" | "USD") {
   }).format(amount);
 }
 
+function parseDueDateMs(raw: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim());
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]) - 1;
+    const day = Number(match[3]);
+    return new Date(year, month, day, 23, 59, 59, 999).getTime();
+  }
+  return new Date(raw).getTime();
+}
+
 export function DebtFilters({
   debts,
   anchorNowMs,
@@ -42,7 +53,7 @@ export function DebtFilters({
       acc.totalPending += pending;
 
       if (d.status !== "pagada" && d.due_date && anchorNowMs > 0) {
-        const dueMs = new Date(d.due_date).getTime();
+        const dueMs = parseDueDateMs(d.due_date);
         if (!Number.isNaN(dueMs) && dueMs < anchorNowMs) {
           acc.overdueCount += 1;
         }
@@ -52,7 +63,8 @@ export function DebtFilters({
     { totalDebt: 0, totalPaid: 0, totalPending: 0, overdueCount: 0 }
   );
 
-  const paidPercent = totalDebt > 0 ? ((totalPaid / totalDebt) * 100).toFixed(1) : "0.0";
+  const paidPercent =
+    totalDebt > 0 ? ((totalPaid / totalDebt) * 100).toFixed(1) : "0.0";
 
   const tabs: { value: DebtFilterStatus; label: string }[] = [
     { value: "todas", label: "Todas" },
@@ -99,16 +111,20 @@ export function DebtFilters({
             type="text"
             value={search}
             onChange={(e) => onChangeSearch(e.target.value)}
-            placeholder="Buscar deuda..."
+            placeholder="Buscar deuda, nota o categoría..."
             className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 focus:border-teal-600 focus:outline-none"
           />
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <button
+          type="button"
+          onClick={() => onChangeStatus("todas")}
+          className="rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-300"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Deuda total</span>
+            <span>Deuda total ({currency})</span>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
               Total
             </span>
@@ -116,12 +132,18 @@ export function DebtFilters({
           <p className="mt-2 text-xl font-semibold tabular-nums text-slate-900">
             {formatMoney(totalDebt, currency)}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">Total registrado en deudas</p>
-        </div>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Total registrado en {currency}
+          </p>
+        </button>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <button
+          type="button"
+          onClick={() => onChangeStatus("pagada")}
+          className="rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-300"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Total abonado</span>
+            <span>Total abonado ({currency})</span>
             <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
               Abonado
             </span>
@@ -129,12 +151,18 @@ export function DebtFilters({
           <p className="mt-2 text-xl font-semibold tabular-nums text-slate-900">
             {formatMoney(totalPaid, currency)}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{paidPercent}% pagado</p>
-        </div>
+          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            {paidPercent}% pagado
+          </p>
+        </button>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <button
+          type="button"
+          onClick={() => onChangeStatus("pendiente")}
+          className="rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-300"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Saldo pendiente</span>
+            <span>Saldo pendiente ({currency})</span>
             <span
               className={`rounded-full px-2 py-0.5 font-medium ${
                 overdueCount > 0
@@ -149,7 +177,7 @@ export function DebtFilters({
             {formatMoney(totalPending, currency)}
           </p>
           <p className="mt-0.5 text-xs text-slate-500">Restante por pagar</p>
-        </div>
+        </button>
       </div>
     </div>
   );

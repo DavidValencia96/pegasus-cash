@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import { pool } from "../../config/db.js";
 
+export type DebtCurrency = "COP" | "USD";
+
 export interface DebtRow extends RowDataPacket {
   id: string;
   category_id: string | null;
@@ -9,6 +11,7 @@ export interface DebtRow extends RowDataPacket {
   category_icon: string | null;
   category_color: string | null;
   creditor: string;
+  currency: DebtCurrency;
   total_amount: string;
   paid_amount: string;
   due_date: string | null;
@@ -34,7 +37,7 @@ async function ensureCategoryOwnership(userId: string, categoryId: string): Prom
 export async function listDebts(userId: string) {
   const [rows] = await pool.query<DebtRow[]>(
     `SELECT d.id, d.category_id, c.name AS category_name, c.icon AS category_icon,
-            c.color AS category_color, d.creditor, d.total_amount, d.paid_amount,
+            c.color AS category_color, d.creditor, d.currency, d.total_amount, d.paid_amount,
             d.due_date, d.status, d.notes, d.created_at
      FROM debts d
      LEFT JOIN categories c ON c.id = d.category_id AND c.user_id = d.user_id AND c.deleted_at IS NULL
@@ -50,6 +53,7 @@ export async function createDebt(
   input: {
     categoryId?: string | null | undefined;
     creditor: string;
+    currency?: DebtCurrency | undefined;
     totalAmount: number;
     paidAmount: number;
     dueDate?: string | null | undefined;
@@ -63,16 +67,18 @@ export async function createDebt(
   }
 
   const id = crypto.randomUUID();
+  const currency: DebtCurrency = input.currency === "USD" ? "USD" : "COP";
   const status = computeStatus(input.totalAmount, input.paidAmount);
 
   await pool.query(
-    `INSERT INTO debts (id, user_id, category_id, creditor, total_amount, paid_amount, due_date, status, notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO debts (id, user_id, category_id, creditor, currency, total_amount, paid_amount, due_date, status, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       userId,
       input.categoryId ?? null,
       input.creditor.trim(),
+      currency,
       input.totalAmount,
       input.paidAmount,
       input.dueDate ?? null,
@@ -83,7 +89,7 @@ export async function createDebt(
 
   const [rows] = await pool.query<DebtRow[]>(
     `SELECT d.id, d.category_id, c.name AS category_name, c.icon AS category_icon,
-            c.color AS category_color, d.creditor, d.total_amount, d.paid_amount,
+            c.color AS category_color, d.creditor, d.currency, d.total_amount, d.paid_amount,
             d.due_date, d.status, d.notes, d.created_at
      FROM debts d
      LEFT JOIN categories c ON c.id = d.category_id AND c.user_id = d.user_id AND c.deleted_at IS NULL
@@ -99,6 +105,7 @@ export async function updateDebt(
   input: {
     categoryId?: string | null | undefined;
     creditor?: string | undefined;
+    currency?: DebtCurrency | undefined;
     totalAmount?: number | undefined;
     paidAmount?: number | undefined;
     dueDate?: string | null | undefined;
@@ -127,6 +134,7 @@ export async function updateDebt(
     `UPDATE debts
      SET category_id = CASE WHEN ? THEN ? ELSE category_id END,
          creditor = COALESCE(?, creditor),
+         currency = COALESCE(?, currency),
          total_amount = ?,
          paid_amount = ?,
          due_date = CASE WHEN ? THEN ? ELSE due_date END,
@@ -137,6 +145,7 @@ export async function updateDebt(
       input.categoryId !== undefined,
       input.categoryId ?? null,
       input.creditor ? input.creditor.trim() : null,
+      input.currency ?? null,
       nextTotal,
       nextPaid,
       input.dueDate !== undefined,
@@ -153,7 +162,7 @@ export async function updateDebt(
 
   const [rows] = await pool.query<DebtRow[]>(
     `SELECT d.id, d.category_id, c.name AS category_name, c.icon AS category_icon,
-            c.color AS category_color, d.creditor, d.total_amount, d.paid_amount,
+            c.color AS category_color, d.creditor, d.currency, d.total_amount, d.paid_amount,
             d.due_date, d.status, d.notes, d.created_at
      FROM debts d
      LEFT JOIN categories c ON c.id = d.category_id AND c.user_id = d.user_id AND c.deleted_at IS NULL

@@ -1,3 +1,4 @@
+import { createElement } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { getCategoryIcon } from "../constants";
 import type { Category } from "../types";
@@ -35,7 +36,7 @@ export function CategoryList({
   if (items.length === 0) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-        No hay categorías que coincidan con el filtro actual.
+        No hay categorías que coincidan con el filtro o búsqueda actual.
       </div>
     );
   }
@@ -43,9 +44,10 @@ export function CategoryList({
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((cat) => {
-        const Icon = getCategoryIcon(cat.icon);
+        const iconComponent = getCategoryIcon(cat.icon);
         const badge = TYPE_BADGE[cat.type];
-        const limitNum = cat.monthly_limit !== null ? Number(cat.monthly_limit) : null;
+        const limitNum =
+          cat.monthly_limit !== null ? Number(cat.monthly_limit) : null;
 
         return (
           <div
@@ -58,10 +60,12 @@ export function CategoryList({
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
                   style={{ backgroundColor: cat.color || "#0F766E" }}
                 >
-                  <Icon className="h-4 w-4" />
+                  {createElement(iconComponent, { className: "h-4 w-4" })}
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-slate-900">{cat.name}</p>
+                  <p className="truncate text-sm font-semibold text-slate-900">
+                    {cat.name}
+                  </p>
                   <span
                     className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${badge.className}`}
                   >
@@ -75,6 +79,7 @@ export function CategoryList({
                   type="button"
                   onClick={() => onEdit(cat)}
                   title="Editar categoría"
+                  aria-label={`Editar ${cat.name}`}
                   className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
                 >
                   <Pencil className="h-4 w-4" />
@@ -83,6 +88,7 @@ export function CategoryList({
                   type="button"
                   onClick={() => onDelete(cat.id)}
                   title="Eliminar categoría"
+                  aria-label={`Eliminar ${cat.name}`}
                   className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -91,7 +97,7 @@ export function CategoryList({
             </div>
 
             <div className="border-t border-slate-100 pt-2.5 text-xs text-slate-500">
-              {limitNum && limitNum > 0 ? (
+              {limitNum !== null && Number.isFinite(limitNum) && limitNum > 0 ? (
                 <div className="flex items-center justify-between tabular-nums">
                   <span>Límite mensual</span>
                   <span className="font-medium text-slate-700">

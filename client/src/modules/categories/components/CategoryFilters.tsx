@@ -30,6 +30,10 @@ export function CategoryFilters({
   const incomeItems = categories.filter((c) => c.type === "ingreso");
   const debtItems = categories.filter((c) => c.type === "deuda");
 
+  const expenseWithLimitCount = expenseItems.filter(
+    (c) => Number(c.monthly_limit) > 0
+  ).length;
+
   const expenseLimitTotal = expenseItems.reduce(
     (sum, c) => sum + (Number(c.monthly_limit) || 0),
     0
@@ -75,7 +79,11 @@ export function CategoryFilters({
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <button
+          type="button"
+          onClick={() => onChangeType("gasto")}
+          className="rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-300"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Categorías de Gastos</span>
             <span className="rounded-full bg-rose-50 px-2 py-0.5 font-medium text-rose-700">
@@ -83,14 +91,20 @@ export function CategoryFilters({
             </span>
           </div>
           <p className="mt-2 text-xl font-semibold tabular-nums text-slate-900">
-            {expenseItems.length} {expenseItems.length === 1 ? "categoría" : "categorías"}
+            {expenseItems.length}{" "}
+            {expenseItems.length === 1 ? "categoría" : "categorías"}
           </p>
           <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-            Límite total: {formatMoney(expenseLimitTotal, currency)}
+            Límite total: {formatMoney(expenseLimitTotal, currency)} ·{" "}
+            {expenseWithLimitCount} con límite
           </p>
-        </div>
+        </button>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <button
+          type="button"
+          onClick={() => onChangeType("ingreso")}
+          className="rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-300"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Categorías de Ingresos</span>
             <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
@@ -98,12 +112,19 @@ export function CategoryFilters({
             </span>
           </div>
           <p className="mt-2 text-xl font-semibold tabular-nums text-slate-900">
-            {incomeItems.length} {incomeItems.length === 1 ? "categoría" : "categorías"}
+            {incomeItems.length}{" "}
+            {incomeItems.length === 1 ? "categoría" : "categorías"}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">Entradas, nómina y extras</p>
-        </div>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Entradas, nómina y extras
+          </p>
+        </button>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <button
+          type="button"
+          onClick={() => onChangeType("deuda")}
+          className="rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-300"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Categorías de Deudas</span>
             <span className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-700">
@@ -113,8 +134,10 @@ export function CategoryFilters({
           <p className="mt-2 text-xl font-semibold tabular-nums text-slate-900">
             {debtItems.length} {debtItems.length === 1 ? "categoría" : "categorías"}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">Bancos, tarjetas y préstamos</p>
-        </div>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Bancos, tarjetas y préstamos
+          </p>
+        </button>
       </div>
     </div>
   );

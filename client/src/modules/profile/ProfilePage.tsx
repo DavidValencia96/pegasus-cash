@@ -146,7 +146,7 @@ export function ProfilePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Mi Perfil</h1>
           <p className="text-sm text-slate-500">
@@ -192,10 +192,8 @@ export function ProfilePage() {
       <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
         <p>
-          El cierre remoto de otras sesiones (con <span className="font-mono">sid</span> y{" "}
-          <span className="font-mono">last_seen_at</span>) aún no está expuesto en este perfil;
-          por ahora puedes cambiar tu contraseña si necesitas invalidar accesos pendientes en el
-          servidor.
+          El cierre remoto de otras sesiones aún no está disponible desde este perfil. Si
+          necesitas invalidar accesos pendientes, actualiza tu contraseña.
         </p>
       </div>
 

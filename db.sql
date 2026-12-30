@@ -221,3 +221,7 @@ DELIMITER ;
 
 CALL pegasus_ensure_transactions_fx();
 DROP PROCEDURE IF EXISTS pegasus_ensure_transactions_fx;
+
+
+ALTER TABLE debts
+  ADD COLUMN currency ENUM('COP', 'USD') NOT NULL DEFAULT 'COP' AFTER creditor;
