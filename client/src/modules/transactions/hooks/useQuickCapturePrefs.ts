@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { apiRequest } from "../../../lib/api";
 import type { TransactionType } from "../types";
 
 export type CurrencyCode = "COP" | "USD";
@@ -22,46 +23,42 @@ function normalizeId(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 }
 
-function parsePrefs(raw: string | null, fallbackCurrency: CurrencyCode): QuickCapturePrefs {
-  const fallback: QuickCapturePrefs = {
-    lastType: "gasto",
-    lastCategoryId: null,
-    lastExpenseCategoryId: null,
-    lastIncomeCategoryId: null,
-    lastCurrency: fallbackCurrency
-  };
-  if (!raw) return fallback;
+function normalizePrefs(
+  next: Partial<QuickCapturePrefs>,
+  fallbackCurrency: CurrencyCode
+): QuickCapturePrefs {
+  const lastType: TransactionType =
+    next.lastType === "ingreso" || next.lastType === "gasto" ? next.lastType : "gasto";
+  const legacyCategoryId = normalizeId(next.lastCategoryId);
+  const lastExpenseCategoryId =
+    normalizeId(next.lastExpenseCategoryId) ??
+    (lastType === "gasto" ? legacyCategoryId : null);
+  const lastIncomeCategoryId =
+    normalizeId(next.lastIncomeCategoryId) ??
+    (lastType === "ingreso" ? legacyCategoryId : null);
+  const lastCategoryId =
+    lastType === "ingreso" ? lastIncomeCategoryId : lastExpenseCategoryId;
+  const lastCurrency: CurrencyCode =
+    next.lastCurrency === "USD" || next.lastCurrency === "COP"
+      ? next.lastCurrency
+      : fallbackCurrency;
 
+  return {
+    lastType,
+    lastCategoryId,
+    lastExpenseCategoryId,
+    lastIncomeCategoryId,
+    lastCurrency
+  };
+}
+
+function parsePrefs(raw: string | null, fallbackCurrency: CurrencyCode): QuickCapturePrefs {
+  const fallback = normalizePrefs({}, fallbackCurrency);
+  if (!raw) return fallback;
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return fallback;
-
-    const record = parsed as Record<string, unknown>;
-    const lastType: TransactionType =
-      record.lastType === "ingreso" || record.lastType === "gasto"
-        ? record.lastType
-        : "gasto";
-    const legacyCategoryId = normalizeId(record.lastCategoryId);
-    const lastExpenseCategoryId =
-      normalizeId(record.lastExpenseCategoryId) ??
-      (lastType === "gasto" ? legacyCategoryId : null);
-    const lastIncomeCategoryId =
-      normalizeId(record.lastIncomeCategoryId) ??
-      (lastType === "ingreso" ? legacyCategoryId : null);
-    const lastCategoryId =
-      lastType === "ingreso" ? lastIncomeCategoryId : lastExpenseCategoryId;
-    const lastCurrency: CurrencyCode =
-      record.lastCurrency === "USD" || record.lastCurrency === "COP"
-        ? record.lastCurrency
-        : fallbackCurrency;
-
-    return {
-      lastType,
-      lastCategoryId,
-      lastExpenseCategoryId,
-      lastIncomeCategoryId,
-      lastCurrency
-    };
+    return normalizePrefs(parsed as Partial<QuickCapturePrefs>, fallbackCurrency);
   } catch {
     return fallback;
   }
@@ -77,39 +74,46 @@ export function useQuickCapturePrefs(
     try {
       return parsePrefs(window.localStorage.getItem(storageKey), defaultCurrency);
     } catch {
-      return {
-        lastType: "gasto",
-        lastCategoryId: null,
-        lastExpenseCategoryId: null,
-        lastIncomeCategoryId: null,
-        lastCurrency: defaultCurrency
-      };
+      return normalizePrefs({}, defaultCurrency);
     }
   });
 
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void (async () => {
+      const res = await apiRequest<QuickCapturePrefs>("/api/recurring/prefs");
+      if (!active || !res.ok || !res.data) return;
+      const synced = normalizePrefs(res.data, defaultCurrency);
+      setPrefs(synced);
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(synced));
+      } catch {
+        // Ignorar fallos de cuota
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [userId, defaultCurrency, storageKey]);
+
   const savePrefs = useCallback(
     (next: QuickCapturePrefs) => {
-      const normalized: QuickCapturePrefs = {
-        ...next,
-        lastExpenseCategoryId:
-          next.lastExpenseCategoryId ??
-          (next.lastType === "gasto" ? next.lastCategoryId : null),
-        lastIncomeCategoryId:
-          next.lastIncomeCategoryId ??
-          (next.lastType === "ingreso" ? next.lastCategoryId : null),
-        lastCategoryId:
-          next.lastType === "ingreso"
-            ? (next.lastIncomeCategoryId ?? next.lastCategoryId)
-            : (next.lastExpenseCategoryId ?? next.lastCategoryId)
-      };
+      const normalized = normalizePrefs(next, defaultCurrency);
       setPrefs(normalized);
       try {
         window.localStorage.setItem(storageKey, JSON.stringify(normalized));
       } catch {
-        // Ignorar fallos de cuota o modo privado restringido
+        // Ignorar fallos de cuota
+      }
+      if (userId) {
+        void apiRequest<QuickCapturePrefs>("/api/recurring/prefs", {
+          method: "PUT",
+          body: JSON.stringify(normalized)
+        });
       }
     },
-    [storageKey]
+    [storageKey, defaultCurrency, userId]
   );
 
   return { prefs, savePrefs };

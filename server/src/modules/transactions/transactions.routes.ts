@@ -17,6 +17,75 @@ export const transactionsRouter = Router();
 
 transactionsRouter.use(requireAuth);
 
+function escapeCsvCell(value: unknown): string {
+  const str = String(value ?? "");
+  const safe = /^[=+\-@]/.test(str) ? `'${str}` : str;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+transactionsRouter.get("/export", async (req: AuthenticatedRequest, res) => {
+  const format = req.query.format === "json" ? "json" : "csv";
+  const parsed = listTransactionsQuerySchema.safeParse({
+    ...req.query,
+    limit: 100,
+    offset: 0
+  });
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: "Filtros inválidos" });
+    return;
+  }
+
+  try {
+    const items = await listTransactions(req.userId!, parsed.data);
+    if (format === "json") {
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="pegasus-transactions.json"');
+      res.json({
+        ok: true,
+        exportedAt: new Date().toISOString(),
+        count: items.length,
+        data: items
+      });
+      return;
+    }
+
+    const headers = [
+      "id",
+      "occurred_at",
+      "type",
+      "amount",
+      "currency",
+      "category_name",
+      "description",
+      "origin"
+    ];
+    const rows = items.map((tx) =>
+      [
+        tx.id,
+        new Date(tx.occurred_at).toISOString(),
+        tx.type,
+        tx.amount,
+        tx.currency,
+        tx.category_name ?? "",
+        tx.description,
+        tx.origin
+      ]
+        .map(escapeCsvCell)
+        .join(",")
+    );
+
+    const csv = `\uFEFF${[headers.join(","), ...rows].join("\r\n")}`;
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="pegasus-transactions.csv"');
+    res.send(csv);
+  } catch {
+    res.status(500).json({ ok: false, error: "Error interno del servidor" });
+  }
+});
+
 transactionsRouter.get("/", async (req: AuthenticatedRequest, res) => {
   const parsed = listTransactionsQuerySchema.safeParse(req.query);
   if (!parsed.success) {
