@@ -5,6 +5,7 @@ export interface ApiResponse<T> {
   user?: T;
   message?: string;
   error?: string;
+  requestId?: string;
 }
 
 type UnauthorizedHandler = () => void;
@@ -29,11 +30,63 @@ function buildUrl(path: string): string {
   return `${API_BASE_URL}${normalizedPath}`;
 }
 
+interface CacheEntry {
+  expiresAt: number;
+  response: ApiResponse<unknown>;
+}
+
+const READ_CACHE_TTL_MS = 20_000;
+const readCache = new Map<string, CacheEntry>();
+
+function extractRequestId(res: Response, payload: Record<string, unknown>): string | undefined {
+  const headerId =
+    res.headers.get("x-request-id") ??
+    res.headers.get("x-correlation-id") ??
+    res.headers.get("request-id");
+  if (headerId && headerId.trim()) return headerId.trim();
+
+  const bodyId =
+    typeof payload.requestId === "string"
+      ? payload.requestId
+      : typeof payload.request_id === "string"
+        ? payload.request_id
+        : undefined;
+  return bodyId && bodyId.trim() ? bodyId.trim() : undefined;
+}
+
+export function invalidateApiCache(prefix?: string): void {
+  if (!prefix) {
+    readCache.clear();
+    return;
+  }
+  for (const key of readCache.keys()) {
+    if (key.includes(prefix)) {
+      readCache.delete(key);
+    }
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {},
   allowRefreshRetry = true
 ): Promise<ApiResponse<T>> {
+  const method = (options.method ?? "GET").toUpperCase();
+  const isRead = method === "GET";
+  const skipCache = options.cache === "no-store";
+  const url = buildUrl(path);
+  const cacheKey = `${method}:${url}`;
+
+  if (isRead && !skipCache && !path.includes("/api/auth/")) {
+    const cached = readCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.response as ApiResponse<T>;
+    }
+    if (cached) {
+      readCache.delete(cacheKey);
+    }
+  }
+
   try {
     const hasBody = options.body !== undefined && options.body !== null;
     const headers = new Headers(options.headers ?? {});
@@ -42,16 +95,18 @@ export async function apiRequest<T>(
       headers.set("Content-Type", "application/json");
     }
 
-    const res = await fetch(buildUrl(path), {
+    const res = await fetch(url, {
       ...options,
       credentials: "include",
       headers
     });
 
-    const payload = (await res.json().catch(() => ({
+    const rawPayload = (await res.json().catch(() => ({
       ok: false,
       error: "Respuesta inválida del servidor"
-    }))) as ApiResponse<T>;
+    }))) as ApiResponse<T> & Record<string, unknown>;
+
+    const requestId = extractRequestId(res, rawPayload);
 
     if (res.status === 401 && allowRefreshRetry && !path.includes("/api/auth/")) {
       const refreshRes = await fetch(buildUrl("/api/auth/refresh"), {
@@ -71,14 +126,27 @@ export async function apiRequest<T>(
       return {
         ok: false,
         status: res.status,
-        error: payload.error ?? "No se pudo completar la operación"
+        error: rawPayload.error ?? "No se pudo completar la operación",
+        requestId
       };
     }
 
-    return {
-      ...payload,
-      status: res.status
+    const normalized: ApiResponse<T> = {
+      ...rawPayload,
+      status: res.status,
+      requestId
     };
+
+    if (isRead && !skipCache && !path.includes("/api/auth/")) {
+      readCache.set(cacheKey, {
+        expiresAt: Date.now() + READ_CACHE_TTL_MS,
+        response: normalized as ApiResponse<unknown>
+      });
+    } else if (method === "POST" || method === "PATCH" || method === "PUT" || method === "DELETE") {
+      invalidateApiCache("/api/");
+    }
+
+    return normalized;
   } catch {
     return {
       ok: false,

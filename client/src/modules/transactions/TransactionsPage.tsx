@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { Loader2 } from "lucide-react";
-import { apiRequest } from "../../lib/api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { apiRequest, invalidateApiCache } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import type { NavTab } from "../../components/Sidebar";
+import { ErrorBanner, TransactionsSkeleton } from "../../components/FeedbackStates";
 import type { Category } from "../categories/types";
 import { TransactionForm } from "./components/TransactionForm";
 import { TransactionFilters } from "./components/TransactionFilters";
@@ -29,11 +30,66 @@ function toLocalDayKey(value: string): string {
   return `${year}-${month}-${day}`;
 }
 
-interface TransactionsPageProps {
-  quickOpenSignal?: number;
+function readInitialUrlFilters(): {
+  type: TransactionFilterType;
+  period: PeriodFilter;
+  dateRange: DateRangeFilter;
+} {
+  if (typeof window === "undefined") {
+    return { type: "todos", period: "this_month", dateRange: { from: "", to: "" } };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawType = params.get("type");
+  const type: TransactionFilterType =
+    rawType === "ingreso" || rawType === "gasto" || rawType === "todos" ? rawType : "todos";
+
+  const rawPeriod = params.get("period");
+  const period: PeriodFilter =
+    rawPeriod === "this_month" ||
+    rawPeriod === "30d" ||
+    rawPeriod === "all" ||
+    rawPeriod === "custom"
+      ? rawPeriod
+      : "this_month";
+
+  return {
+    type,
+    period,
+    dateRange: {
+      from: params.get("from") ?? "",
+      to: params.get("to") ?? ""
+    }
+  };
 }
 
-export function TransactionsPage({ quickOpenSignal = 0 }: TransactionsPageProps) {
+function syncUrlFilters(
+  type: TransactionFilterType,
+  period: PeriodFilter,
+  dateRange: DateRangeFilter
+): void {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  params.set("type", type);
+  params.set("period", period);
+  if (period === "custom" && dateRange.from) params.set("from", dateRange.from);
+  else params.delete("from");
+  if (period === "custom" && dateRange.to) params.set("to", dateRange.to);
+  else params.delete("to");
+
+  const nextQuery = params.toString();
+  const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}${window.location.hash}`;
+  window.history.replaceState(null, "", nextUrl);
+}
+
+interface TransactionsPageProps {
+  quickOpenSignal?: number;
+  onNavigateTab?: (tab: NavTab) => void;
+}
+
+export function TransactionsPage({
+  quickOpenSignal = 0,
+  onNavigateTab
+}: TransactionsPageProps) {
   const { user } = useAuth();
   const defaultCurrency: CurrencyCode =
     (user as { currency?: CurrencyCode } | null)?.currency === "USD" ? "USD" : "COP";
@@ -41,17 +97,19 @@ export function TransactionsPage({ quickOpenSignal = 0 }: TransactionsPageProps)
   const { prefs, savePrefs } = useQuickCapturePrefs(user?.id, defaultCurrency);
   const currency: CurrencyCode = prefs.lastCurrency || defaultCurrency;
 
+  const initialFilters = useMemo(() => readInitialUrlFilters(), []);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [typeFilter, setTypeFilter] = useState<TransactionFilterType>("todos");
-  const [period, setPeriod] = useState<PeriodFilter>("this_month");
-  const [dateRange, setDateRange] = useState<DateRangeFilter>({ from: "", to: "" });
+  const [typeFilter, setTypeFilter] = useState<TransactionFilterType>(initialFilters.type);
+  const [period, setPeriod] = useState<PeriodFilter>(initialFilters.period);
+  const [dateRange, setDateRange] = useState<DateRangeFilter>(initialFilters.dateRange);
   const [anchorTimeMs, setAnchorTimeMs] = useState<number>(0);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [manualQuickOpen, setManualQuickOpen] = useState(false);
   const [dismissedSignal, setDismissedSignal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [errorRequestId, setErrorRequestId] = useState<string | undefined>(undefined);
   const [toast, setToast] = useState("");
 
   const signalQuickOpen = quickOpenSignal > 0 && quickOpenSignal !== dismissedSignal;
@@ -64,30 +122,80 @@ export function TransactionsPage({ quickOpenSignal = 0 }: TransactionsPageProps)
     }
   }
 
+  const loadData = useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) invalidateApiCache("/api/");
+    setLoading(true);
+    setError("");
+    setErrorRequestId(undefined);
+
+    const [txRes, catRes] = await Promise.all([
+      apiRequest<Transaction[]>("/api/transactions", {
+        cache: forceRefresh ? "no-store" : "default"
+      }),
+      apiRequest<Category[]>("/api/categories", {
+        cache: forceRefresh ? "no-store" : "default"
+      })
+    ]);
+
+    if (txRes.ok && txRes.data) {
+      setAnchorTimeMs(Date.now());
+      setTransactions(txRes.data);
+    } else {
+      setError(txRes.error ?? "No se pudieron cargar los movimientos");
+      setErrorRequestId(txRes.requestId);
+    }
+
+    if (catRes.ok && catRes.data) setCategories(catRes.data);
+    setLoading(false);
+  }, []);
+
   useEffect(() => {
     let active = true;
-    async function load() {
-      const [txRes, catRes] = await Promise.all([
-        apiRequest<Transaction[]>("/api/transactions"),
-        apiRequest<Category[]>("/api/categories")
-      ]);
+    void (async () => {
+      await loadData(false);
       if (!active) return;
-
-      if (txRes.ok && txRes.data) {
-        setAnchorTimeMs(Date.now());
-        setTransactions(txRes.data);
-      } else {
-        setError(txRes.error ?? "No se pudieron cargar los movimientos");
-      }
-
-      if (catRes.ok && catRes.data) setCategories(catRes.data);
-      setLoading(false);
-    }
-    void load();
+    })();
     return () => {
       active = false;
     };
+  }, [loadData]);
+
+  useEffect(() => {
+    function onPopState() {
+      const next = readInitialUrlFilters();
+      setTypeFilter(next.type);
+      setPeriod(next.period);
+      setDateRange(next.dateRange);
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
   }, []);
+
+  function updateTypeFilter(next: TransactionFilterType) {
+    setTypeFilter(next);
+    syncUrlFilters(next, period, dateRange);
+  }
+
+  function updatePeriod(next: PeriodFilter) {
+    setAnchorTimeMs(Date.now());
+    setPeriod(next);
+    syncUrlFilters(typeFilter, next, dateRange);
+  }
+
+  function updateDateRange(next: DateRangeFilter) {
+    setDateRange(next);
+    syncUrlFilters(typeFilter, period, next);
+  }
+
+  function handleGoToDebts() {
+    if (onNavigateTab) {
+      onNavigateTab("debts");
+      return;
+    }
+    window.dispatchEvent(
+      new CustomEvent<{ tab: NavTab }>("pegasus:navigate", { detail: { tab: "debts" } })
+    );
+  }
 
   function showToast(msg: string) {
     setToast(msg);
@@ -96,12 +204,14 @@ export function TransactionsPage({ quickOpenSignal = 0 }: TransactionsPageProps)
 
   async function handleDelete(id: string) {
     setError("");
+    setErrorRequestId(undefined);
     const res = await apiRequest(`/api/transactions/${id}`, { method: "DELETE" });
     if (res.ok) {
       setTransactions((prev) => prev.filter((item) => item.id !== id));
       showToast("Movimiento eliminado.");
     } else {
       setError(res.error ?? "No se pudo eliminar el movimiento.");
+      setErrorRequestId(res.requestId);
     }
   }
 
@@ -155,17 +265,15 @@ export function TransactionsPage({ quickOpenSignal = 0 }: TransactionsPageProps)
 
       <TransactionFilters
         typeFilter={typeFilter}
-        onChangeType={setTypeFilter}
+        onChangeType={updateTypeFilter}
         period={period}
-        onChangePeriod={(nextPeriod) => {
-          setAnchorTimeMs(Date.now());
-          setPeriod(nextPeriod);
-        }}
+        onChangePeriod={updatePeriod}
         dateRange={dateRange}
-        onChangeDateRange={setDateRange}
+        onChangeDateRange={updateDateRange}
         incomeTotal={incomeTotal}
         expenseTotal={expenseTotal}
         currency={currency}
+        onGoToDebts={handleGoToDebts}
       />
 
       <RecurringRulesPanel
@@ -204,12 +312,17 @@ export function TransactionsPage({ quickOpenSignal = 0 }: TransactionsPageProps)
         </div>
       )}
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <ErrorBanner
+          message={error}
+          requestId={errorRequestId}
+          retrying={loading}
+          onRetry={() => void loadData(true)}
+        />
+      )}
 
       {loading ? (
-        <div className="flex justify-center py-10 text-slate-400">
-          <Loader2 className="h-6 w-6 animate-spin" />
-        </div>
+        <TransactionsSkeleton />
       ) : (
         <TransactionTable
           items={visibleItems}
@@ -223,6 +336,7 @@ export function TransactionsPage({ quickOpenSignal = 0 }: TransactionsPageProps)
         <TransactionEditModal
           transaction={editingTx}
           categories={categories}
+          transactions={transactions}
           currency={currency}
           onClose={() => setEditingTx(null)}
           onSaved={(updated) => {

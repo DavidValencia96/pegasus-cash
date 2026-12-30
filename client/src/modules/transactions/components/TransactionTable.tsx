@@ -8,6 +8,7 @@ import {
   Trash2,
   X
 } from "lucide-react";
+import { EmptyState } from "../../../components/FeedbackStates";
 import type { CurrencyCode, Transaction, TransactionType } from "../types";
 
 const PAGE_SIZE = 10;
@@ -161,7 +162,25 @@ export function TransactionTable({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {categoryOptions.hasUncategorized && (
+            <button
+              type="button"
+              onClick={() => {
+                setFiltersOpen(true);
+                setCategoryFilter((prev) => (prev === "__none__" ? "__all__" : "__none__"));
+                setPage(1);
+              }}
+              className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                categoryFilter === "__none__"
+                  ? "border-teal-700 bg-teal-50 text-teal-800"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Sin categoría
+            </button>
+          )}
+
           {activeFilterCount > 0 && (
             <button
               type="button"
@@ -340,11 +359,25 @@ export function TransactionTable({
       )}
 
       {pageItems.length === 0 ? (
-        <div className="p-8 text-center text-sm text-slate-500">
-          {items.length === 0
-            ? "No hay movimientos para mostrar en este filtro."
-            : "Ningún movimiento coincide con los filtros de la tabla."}
-        </div>
+        <EmptyState
+          title={items.length === 0 ? "Sin movimientos en este período" : "Sin coincidencias"}
+          description={
+            items.length === 0
+              ? "Registra un ingreso o gasto arriba o cambia el período para ver tu historial."
+              : "Ajusta o limpia los filtros de la tabla para ver más registros."
+          }
+          action={
+            activeFilterCount > 0 ? (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Limpiar filtros
+              </button>
+            ) : undefined
+          }
+        />
       ) : (
         <>
           <div className="overflow-x-auto">
