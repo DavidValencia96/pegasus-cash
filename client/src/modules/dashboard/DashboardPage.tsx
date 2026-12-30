@@ -7,6 +7,7 @@ import type { CurrencyCode, Transaction } from "../transactions/types";
 import type { Debt } from "../debts/types";
 import { QuickCaptureFab } from "../transactions/components/QuickCaptureFab";
 import { QuickCaptureModal } from "../transactions/components/QuickCaptureModal";
+import { RecurringRulesPanel } from "../transactions/components/RecurringRulesPanel";
 import { useQuickCapturePrefs } from "../transactions/hooks/useQuickCapturePrefs";
 import { SummaryCards, type CurrencyTotals } from "./components/SummaryCards";
 import { ChartsSection, type CategorySlice } from "./components/ChartsSection";
@@ -228,6 +229,22 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
         currency={activeCurrency}
         totalsByCurrency={summary.totalsByCurrency}
         showSecondaryCurrency={false}
+      />
+
+      <RecurringRulesPanel
+        userId={user?.id}
+        categories={categories}
+        currency={activeCurrency}
+        currentMonthIncome={summary.totalsByCurrency[activeCurrency].income}
+        currentMonthExpenses={summary.totalsByCurrency[activeCurrency].expenses}
+        onTransactionCreated={(created) => {
+          if (created.currency === "COP" || created.currency === "USD") {
+            setActiveCurrency(created.currency);
+          }
+          setAnchorNowMs(Date.now());
+          setTransactions((prev) => [created, ...prev]);
+        }}
+        onFeedback={showToast}
       />
 
       <ChartsSection
