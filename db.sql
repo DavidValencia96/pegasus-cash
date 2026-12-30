@@ -64,13 +64,15 @@ CREATE TABLE IF NOT EXISTS categories (
     CONSTRAINT fk_categories_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 5. TRANSACCIONES (Ingresos y Gastos)
+-- 5. TRANSACCIONES (Ingresos y Gastos + multimoneda)
 CREATE TABLE IF NOT EXISTS transactions (
     id              CHAR(36) PRIMARY KEY,
     user_id         CHAR(36) NOT NULL,
     category_id     CHAR(36) NULL,
     type            ENUM('gasto', 'ingreso') NOT NULL,
     amount          DECIMAL(14, 2) NOT NULL,
+    currency        CHAR(3) NOT NULL DEFAULT 'COP',
+    fx_rate         DECIMAL(14, 6) NULL,
     description     VARCHAR(255) NOT NULL,
     occurred_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     origin          ENUM('web', 'whatsapp') NOT NULL DEFAULT 'web',
@@ -79,6 +81,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted_at      TIMESTAMP NULL,
     INDEX idx_tx_user_date (user_id, occurred_at),
+    INDEX idx_tx_user_currency (user_id, currency, occurred_at),
     CONSTRAINT fk_tx_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_tx_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -129,22 +132,92 @@ CREATE TABLE IF NOT EXISTS login_history (
     CONSTRAINT fk_login_history_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-
-USE finanzas_app;
-
--- 1. Divisa real del movimiento + tasa de referencia opcional al momento del registro
-ALTER TABLE transactions
-  ADD COLUMN currency CHAR(3) NOT NULL DEFAULT 'COP' AFTER amount,
-  ADD COLUMN fx_rate DECIMAL(14, 6) NULL AFTER currency,
-  ADD INDEX idx_tx_user_currency (user_id, currency, occurred_at);
-
--- 2. (Opcional) Histórico de tasas de cambio para auditoría / conversión reproducible
+-- 9. HISTÓRICO DE TASAS DE CAMBIO
 CREATE TABLE IF NOT EXISTS exchange_rates (
-    id            CHAR(36) PRIMARY KEY,
-    base_currency CHAR(3) NOT NULL,
+    id             CHAR(36) PRIMARY KEY,
+    base_currency  CHAR(3) NOT NULL,
     quote_currency CHAR(3) NOT NULL,
-    rate          DECIMAL(14, 6) NOT NULL,
-    effective_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    source        VARCHAR(40) NOT NULL DEFAULT 'manual',
+    rate           DECIMAL(14, 6) NOT NULL,
+    effective_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    source         VARCHAR(40) NOT NULL DEFAULT 'manual',
     INDEX idx_fx_pair_date (base_currency, quote_currency, effective_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 10. REGLAS RECURRENTES
+CREATE TABLE IF NOT EXISTS recurring_rules (
+    id                  CHAR(36) PRIMARY KEY,
+    user_id             CHAR(36) NOT NULL,
+    category_id         CHAR(36) NULL,
+    type                ENUM('gasto', 'ingreso') NOT NULL,
+    amount              DECIMAL(14, 2) NOT NULL,
+    currency            ENUM('COP', 'USD') NOT NULL DEFAULT 'COP',
+    description         VARCHAR(255) NOT NULL,
+    frequency           ENUM('mensual', 'quincenal', 'semanal') NOT NULL DEFAULT 'mensual',
+    day_of_month        TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    active              TINYINT(1) NOT NULL DEFAULT 1,
+    last_applied_period VARCHAR(7) NULL,
+    created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted_at          TIMESTAMP NULL,
+    INDEX idx_recurring_user_active (user_id, active, deleted_at),
+    CONSTRAINT fk_recurring_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_recurring_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 11. APLICACIONES IDEMPOTENTES DE REGLAS RECURRENTES
+CREATE TABLE IF NOT EXISTS recurring_rule_applications (
+    id             CHAR(36) PRIMARY KEY,
+    rule_id        CHAR(36) NOT NULL,
+    user_id        CHAR(36) NOT NULL,
+    period_key     VARCHAR(7) NOT NULL,
+    transaction_id CHAR(36) NULL,
+    applied_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_rule_period (rule_id, period_key),
+    INDEX idx_app_user_period (user_id, period_key),
+    CONSTRAINT fk_app_rule FOREIGN KEY (rule_id) REFERENCES recurring_rules(id) ON DELETE CASCADE,
+    CONSTRAINT fk_app_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_app_tx FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 12. PREFERENCIAS DE CAPTURA RÁPIDA POR USUARIO
+CREATE TABLE IF NOT EXISTS user_quick_capture_prefs (
+    user_id                  CHAR(36) PRIMARY KEY,
+    last_type                ENUM('gasto', 'ingreso') NOT NULL DEFAULT 'gasto',
+    last_category_id         CHAR(36) NULL,
+    last_expense_category_id CHAR(36) NULL,
+    last_income_category_id  CHAR(36) NULL,
+    last_currency            ENUM('COP', 'USD') NOT NULL DEFAULT 'COP',
+    updated_at               TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_prefs_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 13. PARCHE IDEMPOTENTE PARA BASES YA EXISTENTES (evita #1060 / #1061)
+DROP PROCEDURE IF EXISTS pegasus_ensure_transactions_fx;
+DELIMITER //
+CREATE PROCEDURE pegasus_ensure_transactions_fx()
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'transactions' AND COLUMN_NAME = 'currency'
+  ) THEN
+    ALTER TABLE transactions ADD COLUMN currency CHAR(3) NOT NULL DEFAULT 'COP' AFTER amount;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'transactions' AND COLUMN_NAME = 'fx_rate'
+  ) THEN
+    ALTER TABLE transactions ADD COLUMN fx_rate DECIMAL(14, 6) NULL AFTER currency;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'transactions' AND INDEX_NAME = 'idx_tx_user_currency'
+  ) THEN
+    ALTER TABLE transactions ADD INDEX idx_tx_user_currency (user_id, currency, occurred_at);
+  END IF;
+END //
+DELIMITER ;
+
+CALL pegasus_ensure_transactions_fx();
+DROP PROCEDURE IF EXISTS pegasus_ensure_transactions_fx;
