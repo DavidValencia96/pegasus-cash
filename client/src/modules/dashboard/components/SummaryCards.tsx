@@ -13,6 +13,7 @@ interface SummaryCardsProps {
   totalPendingDebt: number;
   currency?: CurrencyCode;
   totalsByCurrency: Record<CurrencyCode, CurrencyTotals>;
+  showSecondaryCurrency?: boolean;
 }
 
 export function SummaryCards({
@@ -20,7 +21,8 @@ export function SummaryCards({
   totalExpenses,
   totalPendingDebt,
   currency = "COP",
-  totalsByCurrency
+  totalsByCurrency,
+  showSecondaryCurrency = true
 }: SummaryCardsProps) {
   const secondaryCurrency: CurrencyCode = currency === "COP" ? "USD" : "COP";
   const balance = totalIncome - totalExpenses;
@@ -36,7 +38,9 @@ export function SummaryCards({
     {
       label: "Ingresos totales",
       value: totalIncome,
-      secondaryText: `${secondaryCurrency}: ${formatMoney(secondaryIncome, secondaryCurrency)}`,
+      secondaryText: showSecondaryCurrency
+        ? `${secondaryCurrency}: ${formatMoney(secondaryIncome, secondaryCurrency)}`
+        : null,
       subtext:
         totalIncome > 0
           ? `Tasa de ahorro (${currency}): ${savingsRate.toFixed(1)}%`
@@ -50,7 +54,9 @@ export function SummaryCards({
     {
       label: "Gastos totales",
       value: totalExpenses,
-      secondaryText: `${secondaryCurrency}: ${formatMoney(secondaryExpenses, secondaryCurrency)}`,
+      secondaryText: showSecondaryCurrency
+        ? `${secondaryCurrency}: ${formatMoney(secondaryExpenses, secondaryCurrency)}`
+        : null,
       subtext:
         totalIncome > 0
           ? `${((totalExpenses / totalIncome) * 100).toFixed(1)}% de tus ingresos (${currency})`
@@ -64,7 +70,9 @@ export function SummaryCards({
     {
       label: "Balance neto",
       value: balance,
-      secondaryText: `${secondaryCurrency}: ${formatMoney(secondaryBalance, secondaryCurrency)}`,
+      secondaryText: showSecondaryCurrency
+        ? `${secondaryCurrency}: ${formatMoney(secondaryBalance, secondaryCurrency)}`
+        : null,
       subtext: balance >= 0 ? `Superávit en ${currency}` : `Déficit en ${currency}`,
       badge: balance >= 0 ? "Saludable" : "Alerta",
       badgeClass: balance >= 0 ? "bg-teal-50 text-teal-700" : "bg-rose-50 text-rose-700",
@@ -75,7 +83,7 @@ export function SummaryCards({
     {
       label: "Deuda pendiente",
       value: totalPendingDebt,
-      secondaryText: `Referencia en ${currency}`,
+      secondaryText: "Saldo global (sin divisa)",
       subtext:
         totalIncome > 0
           ? `Carga vs. ingreso: ${debtLoad.toFixed(1)}%`
@@ -114,9 +122,11 @@ export function SummaryCards({
                   >
                     {formatMoney(card.value, currency)}
                   </p>
-                  <p className="mt-0.5 truncate text-[11px] font-medium tabular-nums text-slate-400">
-                    {card.secondaryText}
-                  </p>
+                  {card.secondaryText && (
+                    <p className="mt-0.5 truncate text-[11px] font-medium tabular-nums text-slate-400">
+                      {card.secondaryText}
+                    </p>
+                  )}
                 </div>
               </div>
               <span
