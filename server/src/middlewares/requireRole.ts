@@ -1,17 +1,20 @@
-import type { NextFunction, Request, Response } from "express";
+import type { NextFunction, Response } from "express";
+import type { AuthenticatedRequest } from "./requireAuth.js";
 
-export function requireRole(...allowedRoles: string[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const role = (req as Request & { user?: { role?: string } }).user?.role;
+export function requireRole(...allowedRoles: Array<"user" | "admin">) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const role = req.user?.role ?? req.userRole;
 
     if (!role) {
-      return res.status(401).json({ message: "No autenticado" });
+      res.status(401).json({ ok: false, error: "No autenticado" });
+      return;
     }
 
     if (!allowedRoles.includes(role)) {
-      return res.status(403).json({ message: "No tienes permisos para esta acción" });
+      res.status(403).json({ ok: false, error: "No tienes permisos para esta acción" });
+      return;
     }
 
-    return next();
+    next();
   };
 }

@@ -5,6 +5,8 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "staging", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
   CLIENT_URL: z.string().url(),
+  CORS_ORIGINS: z.string().optional(),
+  API_PUBLIC_URL: z.string().url().optional(),
   DB_HOST: z.string().min(1),
   DB_PORT: z.coerce.number().int().positive().default(3307),
   DB_USER: z.string().min(1),
