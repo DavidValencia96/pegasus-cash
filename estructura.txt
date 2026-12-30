@@ -21,7 +21,8 @@
 |   |   |-- context
 |   |   |   \-- AuthContext.tsx
 |   |   |-- lib
-|   |   |   \-- api.ts
+|   |   |   |-- api.ts
+|   |   |   \-- formatMoney.ts
 |   |   |-- modules
 |   |   |   |-- auth
 |   |   |   |   |-- components
@@ -65,10 +66,18 @@
 |   |   |   |   \-- types.ts
 |   |   |   \-- transactions
 |   |   |       |-- components
+|   |   |       |   |-- QuickCaptureFab.tsx
+|   |   |       |   |-- QuickCaptureModal.tsx
+|   |   |       |   |-- RecurringRulesPanel.tsx
 |   |   |       |   |-- TransactionEditModal.tsx
 |   |   |       |   |-- TransactionFilters.tsx
 |   |   |       |   |-- TransactionForm.tsx
 |   |   |       |   \-- TransactionTable.tsx
+|   |   |       |-- hooks
+|   |   |       |   |-- useCustomAutocompleteRules.ts
+|   |   |       |   |-- useDescriptionAutocomplete.ts
+|   |   |       |   |-- useQuickCapturePrefs.ts
+|   |   |       |   \-- useRecurringRules.ts
 |   |   |       |-- TransactionsPage.tsx
 |   |   |       \-- types.ts
 |   |   |-- App.css

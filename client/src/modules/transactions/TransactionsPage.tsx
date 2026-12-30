@@ -7,6 +7,7 @@ import { TransactionForm } from "./components/TransactionForm";
 import { TransactionFilters } from "./components/TransactionFilters";
 import { TransactionTable } from "./components/TransactionTable";
 import { TransactionEditModal } from "./components/TransactionEditModal";
+import { RecurringRulesPanel } from "./components/RecurringRulesPanel";
 import { QuickCaptureFab } from "./components/QuickCaptureFab";
 import { QuickCaptureModal } from "./components/QuickCaptureModal";
 import { useQuickCapturePrefs, type CurrencyCode } from "./hooks/useQuickCapturePrefs";
@@ -165,6 +166,22 @@ export function TransactionsPage({ quickOpenSignal = 0 }: TransactionsPageProps)
         incomeTotal={incomeTotal}
         expenseTotal={expenseTotal}
         currency={currency}
+      />
+
+      <RecurringRulesPanel
+        userId={user?.id}
+        categories={categories}
+        currency={currency}
+        onCurrencyChange={(nextCurrency) =>
+          savePrefs({ ...prefs, lastCurrency: nextCurrency })
+        }
+        currentMonthIncome={incomeTotal}
+        currentMonthExpenses={expenseTotal}
+        onTransactionCreated={(created) => {
+          setAnchorTimeMs(Date.now());
+          setTransactions((prev) => [created, ...prev]);
+        }}
+        onFeedback={showToast}
       />
 
       <TransactionForm
