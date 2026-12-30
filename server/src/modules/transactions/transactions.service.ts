@@ -43,6 +43,9 @@ export async function listTransactions(
     offset: number;
   }
 ) {
+  const safeLimit = Math.min(Math.max(filters.limit || 20, 1), 100);
+  const safeOffset = Math.max(filters.offset || 0, 0);
+
   const conditions: string[] = ["t.user_id = ?", "t.deleted_at IS NULL"];
   const params: (string | number)[] = [userId];
 
@@ -63,14 +66,14 @@ export async function listTransactions(
     params.push(filters.to);
   }
 
-  params.push(filters.limit, filters.offset);
+  params.push(safeLimit, safeOffset);
 
   const [rows] = await pool.query<TransactionRow[]>(
     `SELECT t.id, t.category_id, c.name AS category_name, c.icon AS category_icon,
             c.color AS category_color, t.type, t.amount, t.description,
             t.occurred_at, t.origin, t.created_at
      FROM transactions t
-     LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
+     LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id AND c.deleted_at IS NULL
      WHERE ${conditions.join(" AND ")}
      ORDER BY t.occurred_at DESC, t.created_at DESC
      LIMIT ? OFFSET ?`,
@@ -101,7 +104,7 @@ export async function createTransaction(
   await pool.query(
     `INSERT INTO transactions (id, user_id, category_id, type, amount, description, occurred_at, origin)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'web')`,
-    [id, userId, input.categoryId ?? null, input.type, input.amount, input.description, occurredAt]
+    [id, userId, input.categoryId ?? null, input.type, input.amount, input.description.trim(), occurredAt]
   );
 
   const [rows] = await pool.query<TransactionRow[]>(
@@ -109,7 +112,7 @@ export async function createTransaction(
             c.color AS category_color, t.type, t.amount, t.description,
             t.occurred_at, t.origin, t.created_at
      FROM transactions t
-     LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
+     LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id AND c.deleted_at IS NULL
      WHERE t.id = ? AND t.user_id = ? LIMIT 1`,
     [id, userId]
   );
@@ -145,7 +148,7 @@ export async function updateTransaction(
       input.categoryId ?? null,
       input.type ?? null,
       input.amount ?? null,
-      input.description ?? null,
+      input.description ? input.description.trim() : null,
       input.occurredAt ? parseOccurredAt(input.occurredAt) : null,
       txId,
       userId
@@ -159,7 +162,7 @@ export async function updateTransaction(
             c.color AS category_color, t.type, t.amount, t.description,
             t.occurred_at, t.origin, t.created_at
      FROM transactions t
-     LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
+     LEFT JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id AND c.deleted_at IS NULL
      WHERE t.id = ? AND t.user_id = ? LIMIT 1`,
     [txId, userId]
   );

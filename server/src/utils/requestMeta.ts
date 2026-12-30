@@ -2,13 +2,17 @@ import type { Request } from "express";
 
 export function getClientIp(req: Request): string {
   const forwarded = req.headers["x-forwarded-for"];
+  let raw = "";
+
   if (typeof forwarded === "string" && forwarded.length > 0) {
-    return forwarded.split(",")[0].trim();
+    raw = forwarded.split(",")[0].trim();
+  } else if (Array.isArray(forwarded) && forwarded.length > 0) {
+    raw = forwarded[0].split(",")[0].trim();
+  } else {
+    raw = req.ip || req.socket.remoteAddress || "Desconocida";
   }
-  if (Array.isArray(forwarded) && forwarded.length > 0) {
-    return forwarded[0].split(",")[0].trim();
-  }
-  return req.ip || req.socket.remoteAddress || "Desconocida";
+
+  return raw.startsWith("::ffff:") ? raw.slice(7) : raw;
 }
 
 export function parseDeviceInfo(userAgent: string): { deviceInfo: string; browser: string } {

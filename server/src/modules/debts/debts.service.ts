@@ -37,7 +37,7 @@ export async function listDebts(userId: string) {
             c.color AS category_color, d.creditor, d.total_amount, d.paid_amount,
             d.due_date, d.status, d.notes, d.created_at
      FROM debts d
-     LEFT JOIN categories c ON c.id = d.category_id AND c.user_id = d.user_id
+     LEFT JOIN categories c ON c.id = d.category_id AND c.user_id = d.user_id AND c.deleted_at IS NULL
      WHERE d.user_id = ? AND d.deleted_at IS NULL
      ORDER BY d.status ASC, d.due_date ASC, d.created_at DESC`,
     [userId]
@@ -72,12 +72,12 @@ export async function createDebt(
       id,
       userId,
       input.categoryId ?? null,
-      input.creditor,
+      input.creditor.trim(),
       input.totalAmount,
       input.paidAmount,
       input.dueDate ?? null,
       status,
-      input.notes ?? null
+      input.notes ? input.notes.trim() : null
     ]
   );
 
@@ -86,7 +86,7 @@ export async function createDebt(
             c.color AS category_color, d.creditor, d.total_amount, d.paid_amount,
             d.due_date, d.status, d.notes, d.created_at
      FROM debts d
-     LEFT JOIN categories c ON c.id = d.category_id AND c.user_id = d.user_id
+     LEFT JOIN categories c ON c.id = d.category_id AND c.user_id = d.user_id AND c.deleted_at IS NULL
      WHERE d.id = ? AND d.user_id = ? LIMIT 1`,
     [id, userId]
   );
@@ -136,14 +136,14 @@ export async function updateDebt(
     [
       input.categoryId !== undefined,
       input.categoryId ?? null,
-      input.creditor ?? null,
+      input.creditor ? input.creditor.trim() : null,
       nextTotal,
       nextPaid,
       input.dueDate !== undefined,
       input.dueDate ?? null,
       nextStatus,
       input.notes !== undefined,
-      input.notes ?? null,
+      input.notes ? input.notes.trim() : null,
       debtId,
       userId
     ]
@@ -156,7 +156,7 @@ export async function updateDebt(
             c.color AS category_color, d.creditor, d.total_amount, d.paid_amount,
             d.due_date, d.status, d.notes, d.created_at
      FROM debts d
-     LEFT JOIN categories c ON c.id = d.category_id AND c.user_id = d.user_id
+     LEFT JOIN categories c ON c.id = d.category_id AND c.user_id = d.user_id AND c.deleted_at IS NULL
      WHERE d.id = ? AND d.user_id = ? LIMIT 1`,
     [debtId, userId]
   );

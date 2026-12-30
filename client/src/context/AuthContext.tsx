@@ -6,7 +6,7 @@ import {
   useEffect,
   type ReactNode
 } from "react";
-import { apiRequest } from "../lib/api";
+import { apiRequest, setUnauthorizedHandler } from "../lib/api";
 
 export interface AuthUser {
   id: string;
@@ -31,12 +31,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
 
+  const clearClientSession = useCallback(() => {
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearClientSession();
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, [clearClientSession]);
+
   const refreshUser = useCallback(async () => {
     const res = await apiRequest<AuthUser>("/api/auth/me");
     if (res.ok && res.user) {
       setUser(res.user);
     } else if (res.ok && res.data) {
       setUser(res.data);
+    } else if (res.status === 401) {
+      setUser(null);
     }
   }, []);
 
@@ -49,6 +64,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(res.user);
       } else if (res.ok && res.data) {
         setUser(res.data);
+      } else {
+        setUser(null);
       }
       setCheckingSession(false);
     }

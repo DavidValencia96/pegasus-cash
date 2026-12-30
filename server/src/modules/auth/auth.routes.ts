@@ -1,4 +1,4 @@
-import { Router, type CookieOptions } from "express";
+import { Router, type CookieOptions, type Request, type Response, type NextFunction } from "express";
 import { env } from "../../config/env.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middlewares/requireAuth.js";
 import { extractClientIp, recordLoginAttempt } from "../profile/loginHistory.service.js";
@@ -25,12 +25,55 @@ export const authRouter = Router();
 const isProd = env.NODE_ENV === "production";
 const sameSite: CookieOptions["sameSite"] = isProd ? "none" : "lax";
 
+const allowedMutationOrigins = new Set(
+  [
+    env.CLIENT_URL,
+    env.API_PUBLIC_URL,
+    ...(env.CORS_ORIGINS ? env.CORS_ORIGINS.split(",") : []),
+    ...(!isProd
+      ? ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4000", "http://127.0.0.1:4000"]
+      : [])
+  ]
+    .filter((v): v is string => Boolean(v && v.trim()))
+    .map((v) => {
+      try {
+        const u = new URL(v.trim());
+        return `${u.protocol}//${u.host}`.toLowerCase();
+      } catch {
+        return null;
+      }
+    })
+    .filter((v): v is string => Boolean(v))
+);
+
+function verifyMutationOrigin(req: Request, res: Response, next: NextFunction): void {
+  const origin = req.get("origin");
+  if (!origin) {
+    next();
+    return;
+  }
+
+  try {
+    const u = new URL(origin.trim());
+    const normalized = `${u.protocol}//${u.host}`.toLowerCase();
+    if (!allowedMutationOrigins.has(normalized)) {
+      res.status(403).json({ ok: false, error: "Origen no autorizado" });
+      return;
+    }
+  } catch {
+    res.status(403).json({ ok: false, error: "Origen inválido" });
+    return;
+  }
+
+  next();
+}
+
 const accessCookieOptions: CookieOptions = {
   httpOnly: true,
   secure: isProd,
   sameSite,
   path: "/",
-  maxAge: 15 * 60 * 1000
+  maxAge: 60 * 60 * 1000
 };
 
 const refreshCookieOptions: CookieOptions = {
@@ -75,7 +118,7 @@ authRouter.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
   }
 });
 
-authRouter.post("/register", async (req, res) => {
+authRouter.post("/register", verifyMutationOrigin, async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ ok: false, error: "Datos inválidos" });
@@ -95,7 +138,7 @@ authRouter.post("/register", async (req, res) => {
   }
 });
 
-authRouter.post("/verify-email", async (req, res) => {
+authRouter.post("/verify-email", verifyMutationOrigin, async (req, res) => {
   const parsed = verifyEmailSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ ok: false, error: "Datos inválidos" });
@@ -109,7 +152,7 @@ authRouter.post("/verify-email", async (req, res) => {
   }
 });
 
-authRouter.post("/login", async (req, res) => {
+authRouter.post("/login", verifyMutationOrigin, async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ ok: false, error: "Credenciales inválidas" });
@@ -143,7 +186,7 @@ authRouter.post("/login", async (req, res) => {
   }
 });
 
-authRouter.post("/refresh", async (req, res) => {
+authRouter.post("/refresh", verifyMutationOrigin, async (req, res) => {
   const token = req.cookies?.refresh_token as string | undefined;
   if (!token) {
     res.status(401).json({ ok: false, error: "Sesión expirada" });
@@ -167,7 +210,7 @@ authRouter.post("/refresh", async (req, res) => {
   }
 });
 
-authRouter.post("/logout", async (req, res) => {
+authRouter.post("/logout", verifyMutationOrigin, async (req, res) => {
   const token = req.cookies?.refresh_token as string | undefined;
   await logoutSession(token);
   res.clearCookie("access_token", clearAccessCookieOptions);
@@ -175,7 +218,7 @@ authRouter.post("/logout", async (req, res) => {
   res.json({ ok: true, message: "Sesión cerrada" });
 });
 
-authRouter.post("/forgot-password", async (req, res) => {
+authRouter.post("/forgot-password", verifyMutationOrigin, async (req, res) => {
   const parsed = forgotPasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ ok: false, error: "Correo inválido" });
@@ -190,7 +233,7 @@ authRouter.post("/forgot-password", async (req, res) => {
   }
 });
 
-authRouter.post("/reset-password", async (req, res) => {
+authRouter.post("/reset-password", verifyMutationOrigin, async (req, res) => {
   const parsed = resetPasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ ok: false, error: "Datos inválidos" });

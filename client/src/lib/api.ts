@@ -1,9 +1,18 @@
 export interface ApiResponse<T> {
   ok: boolean;
+  status?: number;
   data?: T;
   user?: T;
   message?: string;
   error?: string;
+}
+
+type UnauthorizedHandler = () => void;
+
+let onUnauthorized: UnauthorizedHandler | null = null;
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  onUnauthorized = handler;
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "").trim().replace(/\/+$/, "");
@@ -22,7 +31,8 @@ function buildUrl(path: string): string {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  allowRefreshRetry = true
 ): Promise<ApiResponse<T>> {
   try {
     const hasBody = options.body !== undefined && options.body !== null;
@@ -43,14 +53,32 @@ export async function apiRequest<T>(
       error: "Respuesta inválida del servidor"
     }))) as ApiResponse<T>;
 
+    if (res.status === 401 && allowRefreshRetry && !path.includes("/api/auth/")) {
+      const refreshRes = await fetch(buildUrl("/api/auth/refresh"), {
+        method: "POST",
+        credentials: "include"
+      });
+      if (refreshRes.ok) {
+        return apiRequest<T>(path, options, false);
+      }
+      onUnauthorized?.();
+    }
+
     if (!res.ok) {
+      if (res.status === 401 && path !== "/api/auth/me") {
+        onUnauthorized?.();
+      }
       return {
         ok: false,
+        status: res.status,
         error: payload.error ?? "No se pudo completar la operación"
       };
     }
 
-    return payload;
+    return {
+      ...payload,
+      status: res.status
+    };
   } catch {
     return {
       ok: false,

@@ -25,7 +25,7 @@ type WhatsappAction =
 function normalizeAmount(raw: string): number | null {
   const normalized = raw.replace(/\./g, "").replace(",", ".");
   const amount = Number(normalized);
-  if (!Number.isFinite(amount) || amount <= 0) return null;
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000_000) return null;
   return amount;
 }
 
@@ -62,13 +62,12 @@ export function parseWhatsappCommand(text: string): WhatsappAction | null {
     return { kind: "new_debt", amount, creditor: detail };
   }
 
-  // command === "abono"
   return { kind: "debt_payment", amount, creditor: detail };
 }
 
 export async function sendWhatsappReply(to: string, body: string): Promise<void> {
   if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) {
-    console.log(`[DEV WHATSAPP] Para: ${to} | Respuesta: ${body}`);
+    console.log(`[DEV WHATSAPP] Para: ${to}`);
     return;
   }
 
@@ -90,7 +89,7 @@ export async function sendWhatsappReply(to: string, body: string): Promise<void>
 
   if (!response.ok) {
     const errText = await response.text();
-    console.error("Error enviando respuesta por WhatsApp:", errText);
+    console.error("Error enviando respuesta por WhatsApp:", errText.slice(0, 200));
   }
 }
 
@@ -137,7 +136,6 @@ export async function processIncomingWhatsappMessage(params: {
 
   const formattedAmount = parsed.amount.toLocaleString("es-CO");
 
-  // 1. Gasto, Ingreso o Tarjeta de crédito
   if (parsed.kind === "transaction") {
     const id = crypto.randomUUID();
 
@@ -162,7 +160,6 @@ export async function processIncomingWhatsappMessage(params: {
     return;
   }
 
-  // 2. Nueva deuda
   if (parsed.kind === "new_debt") {
     const id = crypto.randomUUID();
     await pool.query(
@@ -178,62 +175,74 @@ export async function processIncomingWhatsappMessage(params: {
     return;
   }
 
-  // 3. Abono a una deuda existente
-  const [debts] = await pool.query<DebtRow[]>(
-    `SELECT id, creditor, total_amount, paid_amount, status
-     FROM debts
-     WHERE user_id = ?
-       AND status IN ('pendiente', 'parcial')
-       AND deleted_at IS NULL
-       AND LOWER(creditor) LIKE ?
-     ORDER BY created_at DESC
-     LIMIT 1`,
-    [user.id, `%${parsed.creditor.toLowerCase()}%`]
-  );
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
 
-  if (debts.length === 0) {
+    const [debts] = await conn.query<DebtRow[]>(
+      `SELECT id, creditor, total_amount, paid_amount, status
+       FROM debts
+       WHERE user_id = ?
+         AND status IN ('pendiente', 'parcial')
+         AND deleted_at IS NULL
+         AND LOWER(creditor) LIKE ?
+       ORDER BY created_at DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [user.id, `%${parsed.creditor.toLowerCase()}%`]
+    );
+
+    if (debts.length === 0) {
+      await conn.rollback();
+      await sendWhatsappReply(
+        from,
+        `No encontré una deuda activa que coincida con "${parsed.creditor}".`
+      );
+      return;
+    }
+
+    const debt = debts[0];
+    const newPaid = Number(debt.paid_amount) + parsed.amount;
+    const total = Number(debt.total_amount);
+    const finalPaid = Math.min(newPaid, total);
+    const newStatus = finalPaid >= total ? "pagada" : "parcial";
+    const remaining = Math.max(total - finalPaid, 0);
+
+    await conn.query(
+      `UPDATE debts
+       SET paid_amount = ?, status = ?
+       WHERE id = ? AND user_id = ?`,
+      [finalPaid, newStatus, debt.id, user.id]
+    );
+
+    try {
+      await conn.query(
+        `INSERT INTO transactions
+           (id, user_id, category_id, type, amount, description, origin, idempotency_key)
+         VALUES (?, ?, NULL, 'gasto', ?, ?, 'whatsapp', ?)`,
+        [crypto.randomUUID(), user.id, parsed.amount, `Abono deuda: ${debt.creditor}`, `wa_${messageId}`]
+      );
+    } catch (err: unknown) {
+      const mysqlErr = err as { code?: string };
+      if (mysqlErr.code !== "ER_DUP_ENTRY") throw err;
+    }
+
+    await conn.commit();
+
     await sendWhatsappReply(
       from,
-      `No encontré una deuda activa que coincida con "${parsed.creditor}".`
+      [
+        `Abono registrado en Pegasus-Cash:`,
+        `• Deuda: ${debt.creditor}`,
+        `• Abono: $${formattedAmount} ${user.currency}`,
+        `• Saldo pendiente: $${remaining.toLocaleString("es-CO")} ${user.currency}`,
+        `• Estado: ${newStatus}`
+      ].join("\n")
     );
-    return;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
   }
-
-  const debt = debts[0];
-  const newPaid = Number(debt.paid_amount) + parsed.amount;
-  const total = Number(debt.total_amount);
-  const finalPaid = Math.min(newPaid, total);
-  const newStatus = finalPaid >= total ? "pagada" : "parcial";
-  const remaining = Math.max(total - finalPaid, 0);
-
-  await pool.query(
-    `UPDATE debts
-     SET paid_amount = ?, status = ?
-     WHERE id = ? AND user_id = ?`,
-    [finalPaid, newStatus, debt.id, user.id]
-  );
-
-  // También se registra el abono como gasto en el historial (con idempotency_key)
-  try {
-    await pool.query(
-      `INSERT INTO transactions
-         (id, user_id, category_id, type, amount, description, origin, idempotency_key)
-       VALUES (?, ?, NULL, 'gasto', ?, ?, 'whatsapp', ?)`,
-      [crypto.randomUUID(), user.id, parsed.amount, `Abono deuda: ${debt.creditor}`, `wa_${messageId}`]
-    );
-  } catch (err: unknown) {
-    const mysqlErr = err as { code?: string };
-    if (mysqlErr.code !== "ER_DUP_ENTRY") throw err;
-  }
-
-  await sendWhatsappReply(
-    from,
-    [
-      `Abono registrado en Pegasus-Cash:`,
-      `• Deuda: ${debt.creditor}`,
-      `• Abono: $${formattedAmount} ${user.currency}`,
-      `• Saldo pendiente: $${remaining.toLocaleString("es-CO")} ${user.currency}`,
-      `• Estado: ${newStatus}`
-    ].join("\n")
-  );
 }

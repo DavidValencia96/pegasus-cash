@@ -1,43 +1,14 @@
 import { Router, type Response } from "express";
-import { z } from "zod";
 import { requireAuth, type AuthenticatedRequest } from "../../middlewares/requireAuth.js";
 import {
   getLoginHistoryByUserId,
   getProfileByUserId,
   updatePasswordByUserId,
-  updateProfileByUserId,
+  updateProfileByUserId
 } from "./profile.service.js";
+import { updatePasswordSchema, updateProfileSchema } from "./profile.schema.js";
 
 export const profileRouter = Router();
-
-const updateProfileSchema = z.object({
-  full_name: z.string().trim().min(2, "Mínimo 2 caracteres").max(120),
-  whatsapp_phone: z
-    .string()
-    .trim()
-    .transform((v) => v.replace(/[^\d]/g, ""))
-    .refine((v) => v.length === 0 || (v.length >= 10 && v.length <= 15), {
-      message: "Número de WhatsApp inválido",
-    })
-    .nullable()
-    .optional(),
-  currency: z.enum(["COP", "USD"]),
-});
-
-const updatePasswordSchema = z
-  .object({
-    current_password: z.string().min(1, "Ingresa tu contraseña actual"),
-    new_password: z
-      .string()
-      .min(8, "Mínimo 8 caracteres")
-      .regex(/[A-Z]/, "Debe incluir al menos una mayúscula")
-      .regex(/[0-9]/, "Debe incluir al menos un número"),
-    confirm_password: z.string(),
-  })
-  .refine((data) => data.new_password === data.confirm_password, {
-    message: "Las contraseñas no coinciden",
-    path: ["confirm_password"],
-  });
 
 function getAuthUserId(req: AuthenticatedRequest, res: Response): string | null {
   if (!req.userId) {
@@ -71,7 +42,7 @@ profileRouter.put("/", requireAuth, async (req: AuthenticatedRequest, res: Respo
   if (!parsed.success) {
     return res.status(400).json({
       ok: false,
-      error: parsed.error.issues[0]?.message ?? "Datos inválidos",
+      error: parsed.error.issues[0]?.message ?? "Datos inválidos"
     });
   }
 
@@ -79,7 +50,7 @@ profileRouter.put("/", requireAuth, async (req: AuthenticatedRequest, res: Respo
     const updated = await updateProfileByUserId(userId, {
       full_name: parsed.data.full_name,
       whatsapp_phone: parsed.data.whatsapp_phone || null,
-      currency: parsed.data.currency,
+      currency: parsed.data.currency
     });
 
     if (!updated) {
@@ -101,14 +72,14 @@ profileRouter.put("/password", requireAuth, async (req: AuthenticatedRequest, re
   if (!parsed.success) {
     return res.status(400).json({
       ok: false,
-      error: parsed.error.issues[0]?.message ?? "Datos de contraseña inválidos",
+      error: parsed.error.issues[0]?.message ?? "Datos de contraseña inválidos"
     });
   }
 
   try {
     const result = await updatePasswordByUserId(userId, {
       current_password: parsed.data.current_password,
-      new_password: parsed.data.new_password,
+      new_password: parsed.data.new_password
     });
 
     if (!result.ok) {
@@ -128,8 +99,10 @@ profileRouter.get("/logins", requireAuth, async (req: AuthenticatedRequest, res:
   const userId = getAuthUserId(req, res);
   if (!userId) return;
 
-  const limit = Number(req.query.limit) || 10;
-  const offset = Number(req.query.offset) || 0;
+  const rawLimit = Number(req.query.limit);
+  const rawOffset = Number(req.query.offset);
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 50) : 10;
+  const offset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0;
 
   try {
     const history = await getLoginHistoryByUserId(userId, limit, offset);

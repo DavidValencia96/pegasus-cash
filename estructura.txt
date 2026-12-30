@@ -41,7 +41,11 @@
 |   |   |   |   \-- types.ts
 |   |   |   |-- dashboard
 |   |   |   |   |-- components
+|   |   |   |   |   |-- BudgetComparisonTable.tsx
 |   |   |   |   |   |-- ChartsSection.tsx
+|   |   |   |   |   |-- CreditSimulatorModal.tsx
+|   |   |   |   |   |-- FinancialSimulatorCard.tsx
+|   |   |   |   |   |-- RecentActivityCard.tsx
 |   |   |   |   |   \-- SummaryCards.tsx
 |   |   |   |   \-- DashboardPage.tsx
 |   |   |   |-- debts
