@@ -16,6 +16,14 @@ export interface TransactionRow extends RowDataPacket {
   created_at: Date;
 }
 
+function parseOccurredAt(value?: string): Date {
+  if (!value) return new Date();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return new Date(`${value}T12:00:00`);
+  }
+  return new Date(value);
+}
+
 async function ensureCategoryOwnership(userId: string, categoryId: string): Promise<boolean> {
   const [rows] = await pool.query<RowDataPacket[]>(
     "SELECT id FROM categories WHERE id = ? AND user_id = ? AND deleted_at IS NULL LIMIT 1",
@@ -88,7 +96,7 @@ export async function createTransaction(
   }
 
   const id = crypto.randomUUID();
-  const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
+  const occurredAt = parseOccurredAt(input.occurredAt);
 
   await pool.query(
     `INSERT INTO transactions (id, user_id, category_id, type, amount, description, occurred_at, origin)
@@ -138,7 +146,7 @@ export async function updateTransaction(
       input.type ?? null,
       input.amount ?? null,
       input.description ?? null,
-      input.occurredAt ? new Date(input.occurredAt) : null,
+      input.occurredAt ? parseOccurredAt(input.occurredAt) : null,
       txId,
       userId
     ]

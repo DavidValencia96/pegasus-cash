@@ -4,29 +4,48 @@ import { apiRequest } from "../../../lib/api";
 import type { Debt } from "../types";
 
 interface DebtFormProps {
+  currency?: "COP" | "USD";
   onCreated: (debt: Debt) => void;
 }
 
-export function DebtForm({ onCreated }: DebtFormProps) {
+function parseDecimal(raw: string): number {
+  return Number(raw.trim().replace(",", "."));
+}
+
+export function DebtForm({ currency = "COP", onCreated }: DebtFormProps) {
   const [creditor, setCreditor] = useState("");
   const [totalAmount, setTotalAmount] = useState("");
   const [paidAmount, setPaidAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
-    setLoading(true);
 
+    const total = parseDecimal(totalAmount);
+    const paid = paidAmount.trim() ? parseDecimal(paidAmount) : 0;
+
+    if (!Number.isFinite(total) || total <= 0) {
+      setError("Ingresa un monto total válido mayor a 0.");
+      return;
+    }
+    if (!Number.isFinite(paid) || paid < 0 || paid > total) {
+      setError("El abonado inicial debe estar entre 0 y el monto total.");
+      return;
+    }
+
+    setLoading(true);
     const res = await apiRequest<Debt>("/api/debts", {
       method: "POST",
       body: JSON.stringify({
         creditor: creditor.trim(),
-        totalAmount: Number(totalAmount),
-        paidAmount: paidAmount ? Number(paidAmount) : 0,
-        dueDate: dueDate || null
+        totalAmount: total,
+        paidAmount: paid,
+        dueDate: dueDate || null,
+        notes: notes.trim() || null
       })
     });
 
@@ -41,60 +60,103 @@ export function DebtForm({ onCreated }: DebtFormProps) {
     setTotalAmount("");
     setPaidAmount("");
     setDueDate("");
+    setNotes("");
   }
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
-      <h2 className="text-sm font-semibold text-slate-800">Nueva deuda</h2>
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-4 rounded-xl border border-slate-200 bg-white p-4"
+    >
+      <div>
+        <h2 className="text-sm font-semibold text-slate-800">Nueva deuda</h2>
+        <p className="text-xs text-slate-500">Registra una nueva obligación, crédito o préstamo.</p>
+      </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <input
-          type="text"
-          required
-          minLength={2}
-          maxLength={100}
-          placeholder="Acreedor (ej. Tarjeta Banco)"
-          value={creditor}
-          onChange={(e) => setCreditor(e.target.value)}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-        />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
+        <div className="lg:col-span-3">
+          <label className="mb-1 block text-xs font-medium text-slate-600">Acreedor</label>
+          <input
+            type="text"
+            required
+            minLength={2}
+            maxLength={100}
+            placeholder="Ej. Tarjeta Banco"
+            value={creditor}
+            onChange={(e) => setCreditor(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+          />
+        </div>
 
-        <input
-          type="number"
-          required
-          min="1"
-          step="0.01"
-          placeholder="Monto total"
-          value={totalAmount}
-          onChange={(e) => setTotalAmount(e.target.value)}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-        />
+        <div className="lg:col-span-2">
+          <label className="mb-1 block text-xs font-medium text-slate-600">Monto total</label>
+          <div className="flex items-center rounded-lg border border-slate-300 bg-white px-2.5 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-600/20">
+            <span className="mr-1.5 text-xs font-medium text-slate-400">{currency}</span>
+            <input
+              type="number"
+              required
+              min="1"
+              step="0.01"
+              placeholder="5000000"
+              value={totalAmount}
+              onChange={(e) => setTotalAmount(e.target.value)}
+              className="w-full py-2 text-sm tabular-nums text-slate-900 focus:outline-none"
+            />
+          </div>
+        </div>
 
-        <input
-          type="number"
-          min="0"
-          step="0.01"
-          placeholder="Abonado (opcional)"
-          value={paidAmount}
-          onChange={(e) => setPaidAmount(e.target.value)}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-        />
+        <div className="lg:col-span-2">
+          <label className="mb-1 block text-xs font-medium text-slate-600">
+            Abonado (opcional)
+          </label>
+          <div className="flex items-center rounded-lg border border-slate-300 bg-white px-2.5 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-600/20">
+            <span className="mr-1.5 text-xs font-medium text-slate-400">{currency}</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="0"
+              value={paidAmount}
+              onChange={(e) => setPaidAmount(e.target.value)}
+              className="w-full py-2 text-sm tabular-nums text-slate-900 focus:outline-none"
+            />
+          </div>
+        </div>
 
-        <input
-          type="date"
-          value={dueDate}
-          onChange={(e) => setDueDate(e.target.value)}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-        />
+        <div className="lg:col-span-2">
+          <label className="mb-1 block text-xs font-medium text-slate-600">
+            Fecha de vencimiento
+          </label>
+          <input
+            type="date"
+            value={dueDate}
+            onChange={(e) => setDueDate(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-800 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+          />
+        </div>
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium py-2 px-3 rounded-lg flex items-center justify-center gap-1.5 transition disabled:opacity-60"
-        >
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-          Agregar
-        </button>
+        <div className="lg:col-span-1">
+          <label className="mb-1 block text-xs font-medium text-slate-600">Nota</label>
+          <input
+            type="text"
+            maxLength={255}
+            placeholder="Opcional"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+          />
+        </div>
+
+        <div className="lg:col-span-2">
+          <button
+            type="submit"
+            disabled={loading}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white transition hover:bg-teal-800 disabled:opacity-60"
+          >
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            Agregar
+          </button>
+        </div>
       </div>
 
       {error && <p className="text-xs text-red-600">{error}</p>}

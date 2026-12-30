@@ -1,3 +1,7 @@
+export type DebtStatus = "pendiente" | "parcial" | "pagada";
+export type DebtFilterStatus = "todas" | DebtStatus;
+export type DebtSortBy = "due_date" | "snowball" | "highest_balance";
+
 export interface Debt {
   id: string;
   category_id: string | null;
@@ -8,7 +12,7 @@ export interface Debt {
   total_amount: string;
   paid_amount: string;
   due_date: string | null;
-  status: "pendiente" | "parcial" | "pagada";
+  status: DebtStatus;
   notes: string | null;
   created_at: string;
 }
