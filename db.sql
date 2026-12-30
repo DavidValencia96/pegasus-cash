@@ -5,7 +5,7 @@ CREATE DATABASE IF NOT EXISTS finanzas_app
 USE finanzas_app;
 
 -- 1. USUARIOS Y ROLES
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id                CHAR(36) PRIMARY KEY,
     email             VARCHAR(255) NOT NULL UNIQUE,
     password_hash     TEXT NULL,
@@ -18,23 +18,25 @@ CREATE TABLE users (
     created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted_at        TIMESTAMP NULL
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 2. SESIONES (Refresh Token Rotation)
-CREATE TABLE sessions (
+-- 2. SESIONES (Refresh Token Rotation + revocación inmediata + inactividad)
+CREATE TABLE IF NOT EXISTS sessions (
     id                 CHAR(36) PRIMARY KEY,
     user_id            CHAR(36) NOT NULL,
     refresh_token_hash CHAR(64) NOT NULL UNIQUE,
     user_agent         VARCHAR(255) NULL,
     ip_address         VARCHAR(45) NULL,
+    last_seen_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expires_at         TIMESTAMP NOT NULL,
     revoked_at         TIMESTAMP NULL,
     created_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_sessions_user_active (user_id, revoked_at, expires_at),
     CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 3. CÓDIGOS DE SEGURIDAD (OTP por Correo)
-CREATE TABLE otp_codes (
+CREATE TABLE IF NOT EXISTS otp_codes (
     id         CHAR(36) PRIMARY KEY,
     user_id    CHAR(36) NOT NULL,
     code_hash  CHAR(64) NOT NULL,
@@ -43,11 +45,12 @@ CREATE TABLE otp_codes (
     expires_at TIMESTAMP NOT NULL,
     used_at    TIMESTAMP NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_otp_user_purpose (user_id, purpose, used_at),
     CONSTRAINT fk_otp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 4. CATEGORÍAS PERSONALIZABLES (Icono + Color seguros)
-CREATE TABLE categories (
+CREATE TABLE IF NOT EXISTS categories (
     id            CHAR(36) PRIMARY KEY,
     user_id       CHAR(36) NOT NULL,
     name          VARCHAR(60) NOT NULL,
@@ -59,10 +62,10 @@ CREATE TABLE categories (
     deleted_at    TIMESTAMP NULL,
     UNIQUE KEY uq_user_cat_type (user_id, name, type),
     CONSTRAINT fk_categories_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 5. TRANSACCIONES (Ingresos y Gastos)
-CREATE TABLE transactions (
+CREATE TABLE IF NOT EXISTS transactions (
     id              CHAR(36) PRIMARY KEY,
     user_id         CHAR(36) NOT NULL,
     category_id     CHAR(36) NULL,
@@ -78,10 +81,10 @@ CREATE TABLE transactions (
     INDEX idx_tx_user_date (user_id, occurred_at),
     CONSTRAINT fk_tx_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_tx_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 6. DEUDAS
-CREATE TABLE debts (
+CREATE TABLE IF NOT EXISTS debts (
     id           CHAR(36) PRIMARY KEY,
     user_id      CHAR(36) NOT NULL,
     category_id  CHAR(36) NULL,
@@ -97,10 +100,10 @@ CREATE TABLE debts (
     INDEX idx_debts_user_status (user_id, status),
     CONSTRAINT fk_debts_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_debts_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 7. AUDITORÍA (Sin contraseñas ni datos sensibles)
-CREATE TABLE audit_logs (
+CREATE TABLE IF NOT EXISTS audit_logs (
     id         CHAR(36) PRIMARY KEY,
     user_id    CHAR(36) NULL,
     action     VARCHAR(60) NOT NULL,
@@ -110,17 +113,18 @@ CREATE TABLE audit_logs (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_audit_user (user_id, created_at),
     CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 8. HISTORIAL DE INICIOS DE SESIÓN
 CREATE TABLE IF NOT EXISTS login_history (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id VARCHAR(36) NOT NULL,
-    ip_address VARCHAR(45) NOT NULL,
-    user_agent TEXT,
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    user_id     CHAR(36) NOT NULL,
+    ip_address  VARCHAR(45) NOT NULL,
+    user_agent  TEXT,
     device_info VARCHAR(100),
-    location VARCHAR(100) DEFAULT 'Desconocida',
-    status ENUM('Exitoso', 'Fallido') NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    INDEX idx_user_login (user_id, created_at DESC)
-);
+    location    VARCHAR(100) DEFAULT 'Desconocida',
+    status      ENUM('Exitoso', 'Fallido') NOT NULL,
+    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_user_login (user_id, created_at DESC),
+    CONSTRAINT fk_login_history_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

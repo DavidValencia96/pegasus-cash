@@ -20,7 +20,8 @@ const envSchema = z.object({
   BREVO_SENDER_NAME: z.string().min(1).default("Pegasus-Cash"),
   WHATSAPP_VERIFY_TOKEN: z.string().min(1).default("pegasus_verify_token"),
   WHATSAPP_ACCESS_TOKEN: z.string().optional(),
-  WHATSAPP_PHONE_NUMBER_ID: z.string().optional()
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  WHATSAPP_APP_SECRET: z.string().optional()
 });
 
 const parsed = envSchema.safeParse(process.env);

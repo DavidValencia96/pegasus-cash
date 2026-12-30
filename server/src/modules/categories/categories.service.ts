@@ -37,12 +37,12 @@ export async function createCategory(
   await pool.query(
     `INSERT INTO categories (id, user_id, name, type, icon, color, monthly_limit)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [id, userId, input.name, input.type, input.icon, input.color, input.monthlyLimit ?? null]
+    [id, userId, input.name.trim(), input.type, input.icon, input.color, input.monthlyLimit ?? null]
   );
 
   const [rows] = await pool.query<CategoryRow[]>(
     `SELECT id, name, type, icon, color, monthly_limit, created_at
-     FROM categories WHERE id = ? AND user_id = ? LIMIT 1`,
+     FROM categories WHERE id = ? AND user_id = ? AND deleted_at IS NULL LIMIT 1`,
     [id, userId]
   );
   return rows[0];
@@ -68,7 +68,7 @@ export async function updateCategory(
          monthly_limit = CASE WHEN ? THEN ? ELSE monthly_limit END
      WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
     [
-      input.name ?? null,
+      input.name ? input.name.trim() : null,
       input.type ?? null,
       input.icon ?? null,
       input.color ?? null,
@@ -83,7 +83,7 @@ export async function updateCategory(
 
   const [rows] = await pool.query<CategoryRow[]>(
     `SELECT id, name, type, icon, color, monthly_limit, created_at
-     FROM categories WHERE id = ? AND user_id = ? LIMIT 1`,
+     FROM categories WHERE id = ? AND user_id = ? AND deleted_at IS NULL LIMIT 1`,
     [categoryId, userId]
   );
   return rows[0] ?? null;

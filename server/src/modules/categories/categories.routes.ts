@@ -12,7 +12,6 @@ import {
   softDeleteCategory
 } from "./categories.service.js";
 
-
 export const categoriesRouter = Router();
 
 categoriesRouter.use(requireAuth);
@@ -61,7 +60,12 @@ categoriesRouter.patch("/:id", async (req: AuthenticatedRequest, res) => {
       return;
     }
     res.json({ ok: true, data: updated });
-  } catch {
+  } catch (err) {
+    const mysqlCode = (err as { code?: string })?.code;
+    if (mysqlCode === "ER_DUP_ENTRY") {
+      res.status(409).json({ ok: false, error: "Ya existe una categoría con ese nombre y tipo" });
+      return;
+    }
     res.status(500).json({ ok: false, error: "Error interno del servidor" });
   }
 });
@@ -79,7 +83,7 @@ categoriesRouter.delete("/:id", async (req: AuthenticatedRequest, res) => {
       res.status(404).json({ ok: false, error: "Categoría no encontrada" });
       return;
     }
-    res.json({ ok: true, message: "Categoría eliminada" });
+    res.json({ ok: true, data: { id: paramParsed.data.id }, message: "Categoría eliminada" });
   } catch {
     res.status(500).json({ ok: false, error: "Error interno del servidor" });
   }

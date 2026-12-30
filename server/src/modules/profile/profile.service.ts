@@ -122,6 +122,13 @@ export async function updatePasswordByUserId(
     [newHash, userId]
   );
 
+  await pool.query(
+    `UPDATE sessions
+     SET revoked_at = NOW()
+     WHERE user_id = ? AND revoked_at IS NULL`,
+    [userId]
+  );
+
   return { ok: true };
 }
 

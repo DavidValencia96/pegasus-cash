@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -48,6 +49,13 @@ const connectSources = new Set<string>([
   ...Array.from(allowedOrigins)
 ]);
 
+app.use((req, res, next) => {
+  const requestId = crypto.randomUUID();
+  res.locals.requestId = requestId;
+  res.setHeader("X-Request-Id", requestId);
+  next();
+});
+
 app.use(
   helmet({
     frameguard: { action: "deny" },
@@ -97,20 +105,38 @@ app.use(
 );
 
 app.use(cookieParser());
-app.use(express.json({ limit: "1mb" }));
+app.use(
+  express.json({
+    limit: "1mb",
+    verify(req, _res, buf) {
+      (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+    }
+  })
+);
 
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: 240,
   standardHeaders: "draft-7",
   legacyHeaders: false
 });
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 25,
+  max: 40,
   standardHeaders: "draft-7",
   legacyHeaders: false
+});
+
+const strictAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator(req) {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    return `${req.ip ?? "unknown"}:${email}`;
+  }
 });
 
 app.use(globalLimiter);
@@ -132,7 +158,13 @@ app.get("/api/health", async (_req, res) => {
   }
 });
 
+app.use("/api/auth/login", strictAuthLimiter);
+app.use("/api/auth/register", strictAuthLimiter);
+app.use("/api/auth/verify-email", strictAuthLimiter);
+app.use("/api/auth/forgot-password", strictAuthLimiter);
+app.use("/api/auth/reset-password", strictAuthLimiter);
 app.use("/api/auth", authLimiter, authRouter);
+
 app.use("/api/categories", categoriesRouter);
 app.use("/api/transactions", transactionsRouter);
 app.use("/api/debts", debtsRouter);
@@ -144,10 +176,11 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
     res.status(403).json({ ok: false, error: "Origen no permitido" });
     return;
   }
-  console.error("Error no controlado:", err);
-  res.status(500).json({ ok: false, error: "Error interno del servidor" });
+  const requestId = res.locals.requestId as string | undefined;
+  console.error(`Error no controlado [${requestId ?? "n/a"}]:`, err);
+  res.status(500).json({ ok: false, error: "Error interno del servidor", requestId });
 });
 
 app.listen(env.PORT, () => {
-  console.log(`API pegasus-cash corriendo en http://localhost:${env.PORT}`);
+  console.log(`API pegasus-cash corriendo en puerto ${env.PORT}`);
 });

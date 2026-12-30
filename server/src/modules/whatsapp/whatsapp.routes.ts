@@ -1,17 +1,38 @@
+import crypto from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import { env } from "../../config/env.js";
 import { processIncomingWhatsappMessage } from "./whatsapp.service.js";
 
 export const whatsappRouter = Router();
 
-// 1. Verificación del Webhook (Meta hace un GET al registrar la URL)
+type RawBodyRequest = Request & { rawBody?: Buffer };
+
+function verifyMetaSignature(req: RawBodyRequest): boolean {
+  const appSecret = process.env.WHATSAPP_APP_SECRET;
+  if (!appSecret) {
+    return env.NODE_ENV !== "production";
+  }
+
+  const signatureHeader = req.get("x-hub-signature-256");
+  if (!signatureHeader || !signatureHeader.startsWith("sha256=") || !req.rawBody) {
+    return false;
+  }
+
+  const expected =
+    "sha256=" +
+    crypto.createHmac("sha256", appSecret).update(req.rawBody).digest("hex");
+
+  const a = Buffer.from(signatureHeader);
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 whatsappRouter.get("/", (req: Request, res: Response) => {
   const mode = req.query["hub.mode"];
   const token = req.query["hub.verify_token"];
   const challenge = req.query["hub.challenge"];
 
   if (mode === "subscribe" && token === env.WHATSAPP_VERIFY_TOKEN) {
-    console.log("Webhook de WhatsApp verificado correctamente.");
     res.status(200).send(challenge);
     return;
   }
@@ -19,9 +40,12 @@ whatsappRouter.get("/", (req: Request, res: Response) => {
   res.sendStatus(403);
 });
 
-// 2. Recepción de mensajes entrantes desde Meta Cloud API
-whatsappRouter.post("/", async (req: Request, res: Response) => {
-  // Meta exige responder 200 OK de inmediato
+whatsappRouter.post("/", async (req: RawBodyRequest, res: Response) => {
+  if (!verifyMetaSignature(req)) {
+    res.sendStatus(401);
+    return;
+  }
+
   res.sendStatus(200);
 
   try {
@@ -33,7 +57,6 @@ whatsappRouter.post("/", async (req: Request, res: Response) => {
     const value = change?.value;
     const message = value?.messages?.[0];
 
-    // Solo procesamos mensajes de texto entrantes
     if (!message || message.type !== "text") return;
 
     const from = String(message.from || "").trim();

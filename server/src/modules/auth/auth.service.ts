@@ -7,6 +7,9 @@ import { env } from "../../config/env.js";
 import { sendOtpEmail } from "../../config/email.js";
 import { generateNumericOtp, hashSecret, safeCompareHex } from "../../utils/crypto.js";
 
+const MAX_ACTIVE_SESSIONS_PER_USER = 5;
+const IDLE_SESSION_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+
 interface UserRow extends RowDataPacket {
   id: string;
   email: string;
@@ -24,15 +27,53 @@ interface OtpRow extends RowDataPacket {
   expires_at: Date;
 }
 
+interface SessionRow extends RowDataPacket {
+  id: string;
+  user_id: string;
+  last_seen_at: Date;
+  expires_at: Date;
+  revoked_at: Date | null;
+  role: "user" | "admin";
+  email: string;
+  full_name: string;
+}
+
 export interface LoginAuditContext {
   userId: string;
   status: "Exitoso" | "Fallido";
 }
 
+function signAccessToken(userId: string, role: "user" | "admin", sessionId: string): string {
+  return jwt.sign(
+    { sub: userId, role, sid: sessionId },
+    env.JWT_ACCESS_SECRET,
+    { expiresIn: "60m", algorithm: "HS256" }
+  );
+}
+
+async function pruneOldSessions(userId: string): Promise<void> {
+  await pool.query(
+    `UPDATE sessions
+     SET revoked_at = NOW()
+     WHERE user_id = ?
+       AND revoked_at IS NULL
+       AND id NOT IN (
+         SELECT id FROM (
+           SELECT id FROM sessions
+           WHERE user_id = ? AND revoked_at IS NULL
+           ORDER BY created_at DESC
+           LIMIT ?
+         ) AS keep_sessions
+       )`,
+    [userId, userId, MAX_ACTIVE_SESSIONS_PER_USER - 1]
+  );
+}
+
 export async function registerUser(input: { fullName: string; email: string; password: string }) {
+  const normalizedEmail = input.email.trim().toLowerCase();
   const [existing] = await pool.query<UserRow[]>(
     "SELECT id FROM users WHERE email = ? LIMIT 1",
-    [input.email]
+    [normalizedEmail]
   );
   if (existing.length > 0) {
     throw new Error("EMAIL_ALREADY_EXISTS");
@@ -44,7 +85,7 @@ export async function registerUser(input: { fullName: string; email: string; pas
   await pool.query(
     `INSERT INTO users (id, email, password_hash, full_name, role, is_email_verified)
      VALUES (?, ?, ?, ?, 'user', FALSE)`,
-    [userId, input.email, passwordHash, input.fullName]
+    [userId, normalizedEmail, passwordHash, input.fullName.trim()]
   );
 
   const otp = generateNumericOtp();
@@ -57,14 +98,15 @@ export async function registerUser(input: { fullName: string; email: string; pas
     [crypto.randomUUID(), userId, otpHash, expiresAt]
   );
 
-  await sendOtpEmail({ to: input.email, code: otp, purpose: "Verificación de cuenta" });
-  return { userId, email: input.email };
+  await sendOtpEmail({ to: normalizedEmail, code: otp, purpose: "Verificación de cuenta" });
+  return { userId, email: normalizedEmail };
 }
 
 export async function verifyEmailOtp(email: string, code: string) {
+  const normalizedEmail = email.trim().toLowerCase();
   const [users] = await pool.query<UserRow[]>(
     "SELECT id, is_email_verified FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1",
-    [email]
+    [normalizedEmail]
   );
   const user = users[0];
   if (!user) throw new Error("INVALID_OTP");
@@ -98,10 +140,11 @@ export async function loginUser(input: {
   ipAddress: string;
   onAudit?: (audit: LoginAuditContext) => Promise<void> | void;
 }) {
+  const normalizedEmail = input.email.trim().toLowerCase();
   const [users] = await pool.query<UserRow[]>(
     `SELECT id, email, password_hash, full_name, role, is_email_verified
      FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1`,
-    [input.email]
+    [normalizedEmail]
   );
   const user = users[0];
   if (!user || !user.password_hash) throw new Error("INVALID_CREDENTIALS");
@@ -116,20 +159,19 @@ export async function loginUser(input: {
     throw new Error("EMAIL_NOT_VERIFIED");
   }
 
-  const accessToken = jwt.sign(
-    { sub: user.id, role: user.role },
-    env.JWT_ACCESS_SECRET,
-    { expiresIn: "15m" }
-  );
+  await pruneOldSessions(user.id);
+
+  const sessionId = crypto.randomUUID();
+  const accessToken = signAccessToken(user.id, user.role, sessionId);
 
   const refreshToken = crypto.randomBytes(48).toString("hex");
   const refreshHash = hashSecret(refreshToken);
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
   await pool.query(
-    `INSERT INTO sessions (id, user_id, refresh_token_hash, user_agent, ip_address, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [crypto.randomUUID(), user.id, refreshHash, input.userAgent.slice(0, 255), input.ipAddress, expiresAt]
+    `INSERT INTO sessions (id, user_id, refresh_token_hash, user_agent, ip_address, last_seen_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, NOW(), ?)`,
+    [sessionId, user.id, refreshHash, input.userAgent.slice(0, 255), input.ipAddress, expiresAt]
   );
 
   await input.onAudit?.({ userId: user.id, status: "Exitoso" });
@@ -141,16 +183,6 @@ export async function loginUser(input: {
   };
 }
 
-interface SessionRow extends RowDataPacket {
-  id: string;
-  user_id: string;
-  expires_at: Date;
-  revoked_at: Date | null;
-  role: "user" | "admin";
-  email: string;
-  full_name: string;
-}
-
 export async function rotateRefreshToken(input: {
   refreshToken: string;
   userAgent: string;
@@ -158,7 +190,7 @@ export async function rotateRefreshToken(input: {
 }) {
   const tokenHash = hashSecret(input.refreshToken);
   const [rows] = await pool.query<SessionRow[]>(
-    `SELECT s.id, s.user_id, s.expires_at, s.revoked_at, u.role, u.email, u.full_name
+    `SELECT s.id, s.user_id, s.last_seen_at, s.expires_at, s.revoked_at, u.role, u.email, u.full_name
      FROM sessions s
      INNER JOIN users u ON u.id = s.user_id
      WHERE s.refresh_token_hash = ? AND u.deleted_at IS NULL
@@ -180,21 +212,23 @@ export async function rotateRefreshToken(input: {
     throw new Error("INVALID_REFRESH");
   }
 
+  if (Date.now() - new Date(session.last_seen_at).getTime() > IDLE_SESSION_TIMEOUT_MS) {
+    await pool.query("UPDATE sessions SET revoked_at = NOW() WHERE id = ?", [session.id]);
+    throw new Error("SESSION_IDLE_EXPIRED");
+  }
+
   await pool.query("UPDATE sessions SET revoked_at = NOW() WHERE id = ?", [session.id]);
 
-  const accessToken = jwt.sign(
-    { sub: session.user_id, role: session.role },
-    env.JWT_ACCESS_SECRET,
-    { expiresIn: "15m" }
-  );
+  const nextSessionId = crypto.randomUUID();
+  const accessToken = signAccessToken(session.user_id, session.role, nextSessionId);
   const newRefreshToken = crypto.randomBytes(48).toString("hex");
   const newRefreshHash = hashSecret(newRefreshToken);
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
   await pool.query(
-    `INSERT INTO sessions (id, user_id, refresh_token_hash, user_agent, ip_address, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [crypto.randomUUID(), session.user_id, newRefreshHash, input.userAgent.slice(0, 255), input.ipAddress, expiresAt]
+    `INSERT INTO sessions (id, user_id, refresh_token_hash, user_agent, ip_address, last_seen_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, NOW(), ?)`,
+    [nextSessionId, session.user_id, newRefreshHash, input.userAgent.slice(0, 255), input.ipAddress, expiresAt]
   );
 
   return {
@@ -211,9 +245,10 @@ export async function logoutSession(refreshToken?: string) {
 }
 
 export async function requestPasswordReset(email: string) {
+  const normalizedEmail = email.trim().toLowerCase();
   const [users] = await pool.query<UserRow[]>(
     "SELECT id, email FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1",
-    [email]
+    [normalizedEmail]
   );
   const user = users[0];
   if (!user) return;
@@ -232,9 +267,10 @@ export async function requestPasswordReset(email: string) {
 }
 
 export async function resetPasswordWithOtp(input: { email: string; code: string; newPassword: string }) {
+  const normalizedEmail = input.email.trim().toLowerCase();
   const [users] = await pool.query<UserRow[]>(
     "SELECT id FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1",
-    [input.email]
+    [normalizedEmail]
   );
   const user = users[0];
   if (!user) throw new Error("INVALID_OTP");
@@ -266,7 +302,7 @@ export async function resetPasswordWithOtp(input: { email: string; code: string;
 
 export async function getUserById(userId: string) {
   const [rows] = await pool.query<any[]>(
-    "SELECT id, email, full_name AS fullName, role FROM users WHERE id = ? LIMIT 1",
+    "SELECT id, email, full_name AS fullName, role FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1",
     [userId]
   );
 
