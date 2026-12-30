@@ -170,6 +170,7 @@ export function TransactionsPage({ quickOpenSignal = 0 }: TransactionsPageProps)
       <TransactionForm
         key={`${prefs.lastType}-${prefs.lastCategoryId ?? ""}-${prefs.lastCurrency}`}
         categories={categories}
+        transactions={transactions}
         currency={defaultCurrency}
         prefs={prefs}
         onPrefsChange={savePrefs}
@@ -222,6 +223,7 @@ export function TransactionsPage({ quickOpenSignal = 0 }: TransactionsPageProps)
         key={`${quickOpenSignal}-${prefs.lastType}-${prefs.lastCategoryId ?? ""}-${prefs.lastCurrency}`}
         isOpen={quickOpen}
         categories={categories}
+        transactions={transactions}
         defaultCurrency={defaultCurrency}
         prefs={prefs}
         onClose={closeQuickCapture}
