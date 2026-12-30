@@ -1,0 +1,49 @@
+services:
+  - type: web
+    name: pegasus-cash
+    runtime: node
+    rootDir: server
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CLIENT_URL
+        value: https://pegasus-cash-front.onrender.com
+      - key: API_PUBLIC_URL
+        value: https://pegasus-cash.onrender.com
+      - key: CORS_ORIGINS
+        value: https://pegasus-cash-front.onrender.com
+      - key: DB_SSL
+        value: "true"
+
+  - type: web
+    name: pegasus-cash-front
+    runtime: static
+    rootDir: client
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://pegasus-cash.onrender.com
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://pegasus-cash.onrender.com; upgrade-insecure-requests"
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
