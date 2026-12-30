@@ -13,11 +13,12 @@ const envSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),
   OTP_PEPPER: z.string().min(16),
-  RESEND_API_KEY: z.string().min(10).optional(),
-  EMAIL_FROM: z.string().email().default("onboarding@resend.dev"),
+  BREVO_API_KEY: z.string().min(10).optional(),
+  BREVO_SENDER_EMAIL: z.string().email().optional(),
+  BREVO_SENDER_NAME: z.string().min(1).default("Pegasus-Cash"),
   WHATSAPP_VERIFY_TOKEN: z.string().min(1).default("pegasus_verify_token"),
   WHATSAPP_ACCESS_TOKEN: z.string().optional(),
-  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional()
 });
 
 const parsed = envSchema.safeParse(process.env);
