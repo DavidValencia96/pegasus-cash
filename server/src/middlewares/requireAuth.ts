@@ -5,6 +5,10 @@ import { env } from "../config/env.js";
 export interface AuthenticatedRequest extends Request {
   userId?: string;
   userRole?: "user" | "admin";
+  user?: {
+    id: string;
+    role: "user" | "admin";
+  };
 }
 
 interface AccessTokenPayload {
@@ -20,7 +24,10 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   }
 
   try {
-    const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessTokenPayload;
+    const payload = jwt.verify(token, env.JWT_ACCESS_SECRET, {
+      algorithms: ["HS256"]
+    }) as AccessTokenPayload;
+
     if (typeof payload.sub !== "string" || (payload.role !== "user" && payload.role !== "admin")) {
       res.status(401).json({ ok: false, error: "Sesión inválida" });
       return;
@@ -28,6 +35,7 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
 
     req.userId = payload.sub;
     req.userRole = payload.role;
+    req.user = { id: payload.sub, role: payload.role };
     next();
   } catch {
     res.status(401).json({ ok: false, error: "Sesión expirada o inválida" });
