@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { apiRequest } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { ConfirmDeleteModal } from "../../components/ConfirmDeleteModal";
 import { CategoryForm } from "./components/CategoryForm";
 import { CategoryFilters } from "./components/CategoryFilters";
 import { CategoryList } from "./components/CategoryList";
@@ -31,6 +32,8 @@ export function CategoriesPage() {
   const [filterType, setFilterType] = useState<CategoryFilterType>("todas");
   const [search, setSearch] = useState("");
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [deletingCategory, setDeletingCategory] = useState<Category | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -77,14 +80,23 @@ export function CategoriesPage() {
     setLoading(false);
   }, []);
 
-  async function handleDelete(id: string) {
+  async function confirmDeleteCategory() {
+    if (!deletingCategory) return;
     setError("");
-    const res = await apiRequest(`/api/categories/${id}`, { method: "DELETE" });
+    setDeleting(true);
+    const res = await apiRequest(`/api/categories/${deletingCategory.id}`, {
+      method: "DELETE"
+    });
+    setDeleting(false);
+
     if (res.ok) {
-      setCategories((prev) => prev.filter((item) => item.id !== id));
+      const deletedId = deletingCategory.id;
+      setCategories((prev) => prev.filter((item) => item.id !== deletedId));
+      setDeletingCategory(null);
       showToast("Categoría eliminada.");
     } else {
       setError(res.error ?? "No se pudo eliminar la categoría.");
+      setDeletingCategory(null);
     }
   }
 
@@ -169,7 +181,10 @@ export function CategoriesPage() {
           items={visibleCategories}
           currency={currency}
           onEdit={(cat) => setEditingCategory(cat)}
-          onDelete={(id) => void handleDelete(id)}
+          onDelete={(id) => {
+            const target = categories.find((c) => c.id === id) ?? null;
+            if (target) setDeletingCategory(target);
+          }}
         />
       )}
 
@@ -186,6 +201,16 @@ export function CategoriesPage() {
           }}
         />
       )}
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deletingCategory)}
+        title="Eliminar categoría"
+        description="Esta acción eliminará la categoría de tu lista. Los movimientos existentes no se borrarán."
+        itemLabel={deletingCategory?.name}
+        loading={deleting}
+        onClose={() => setDeletingCategory(null)}
+        onConfirm={() => void confirmDeleteCategory()}
+      />
     </div>
   );
 }

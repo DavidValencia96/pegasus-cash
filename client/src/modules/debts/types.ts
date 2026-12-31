@@ -14,7 +14,21 @@ export interface Debt {
   total_amount: string;
   paid_amount: string;
   due_date: string | null;
+  term_months?: number | null;
   status: DebtStatus;
   notes: string | null;
+  created_at: string;
+}
+
+export interface DebtPayment {
+  id: string;
+  debt_id: string;
+  user_id: string;
+  amount: string;
+  currency: DebtCurrency;
+  recorded_as_expense: number;
+  transaction_id: string | null;
+  note: string | null;
+  paid_at: string;
   created_at: string;
 }

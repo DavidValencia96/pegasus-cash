@@ -11,11 +11,16 @@ import {
   X
 } from "lucide-react";
 import { apiRequest } from "../../../lib/api";
+import { getLocalTimeZone, todayIsoInTimeZone } from "../../../lib/date";
 import { useAuth } from "../../../context/AuthContext";
+import { ConfirmDeleteModal } from "../../../components/ConfirmDeleteModal";
 import type { Category } from "../../categories/types";
 import type { Transaction, TransactionType } from "../types";
 import type { CurrencyCode, QuickCapturePrefs } from "../hooks/useQuickCapturePrefs";
-import { useCustomAutocompleteRules } from "../hooks/useCustomAutocompleteRules";
+import {
+  useCustomAutocompleteRules,
+  type CustomAutocompleteRule
+} from "../hooks/useCustomAutocompleteRules";
 import {
   useDescriptionAutocomplete,
   type DescriptionSuggestion
@@ -30,24 +35,6 @@ interface QuickCaptureModalProps {
   prefs: QuickCapturePrefs;
   onClose: () => void;
   onSaved: (tx: Transaction, nextPrefs: QuickCapturePrefs) => void;
-}
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function resolveCategoryForType(
-  categories: Category[],
-  prefs: QuickCapturePrefs,
-  txType: TransactionType
-): string {
-  const candidate =
-    txType === "ingreso"
-      ? (prefs.lastIncomeCategoryId ?? (prefs.lastType === "ingreso" ? prefs.lastCategoryId : null))
-      : (prefs.lastExpenseCategoryId ?? (prefs.lastType === "gasto" ? prefs.lastCategoryId : null));
-
-  if (!candidate) return "";
-  return categories.some((c) => c.id === candidate && c.type === txType) ? candidate : "";
 }
 
 interface QuickCaptureModalContentProps {
@@ -77,15 +64,13 @@ function QuickCaptureModalContent({
   const { user } = useAuth();
   const { rules: customRules, addRule, removeRule } = useCustomAutocompleteRules(user?.id);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const timeZone = useMemo(() => getLocalTimeZone(), []);
+  const todayIso = () => todayIsoInTimeZone(timeZone);
 
   const [type, setType] = useState<TransactionType>(prefs.lastType);
   const [currency, setCurrency] = useState<CurrencyCode>(prefs.lastCurrency || defaultCurrency);
-  const [expenseCategoryId, setExpenseCategoryId] = useState<string>(() =>
-    resolveCategoryForType(categories, prefs, "gasto")
-  );
-  const [incomeCategoryId, setIncomeCategoryId] = useState<string>(() =>
-    resolveCategoryForType(categories, prefs, "ingreso")
-  );
+  const [expenseCategoryId, setExpenseCategoryId] = useState<string>("");
+  const [incomeCategoryId, setIncomeCategoryId] = useState<string>("");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [occurredAt, setOccurredAt] = useState(todayIso);
@@ -93,6 +78,7 @@ function QuickCaptureModalContent({
   const [ruleFeedback, setRuleFeedback] = useState("");
   const [showRulesPanel, setShowRulesPanel] = useState(false);
   const [newRuleKeyword, setNewRuleKeyword] = useState("");
+  const [deletingRule, setDeletingRule] = useState<CustomAutocompleteRule | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [undoSnapshot, setUndoSnapshot] = useState<AppliedSnapshot | null>(null);
 
@@ -124,14 +110,14 @@ function QuickCaptureModalContent({
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !deletingRule) {
         e.preventDefault();
         onClose();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [deletingRule, onClose]);
 
   function handleChangeCategory(nextId: string) {
     if (type === "ingreso") setIncomeCategoryId(nextId);
@@ -180,6 +166,14 @@ function QuickCaptureModalContent({
     setRuleFeedback(`Regla guardada para "${keywordSource.toLowerCase()}".`);
   }
 
+  function confirmDeleteRule() {
+    if (!deletingRule) return;
+    const removedKeyword = deletingRule.keyword;
+    removeRule(deletingRule.id);
+    setDeletingRule(null);
+    setRuleFeedback(`Regla "${removedKeyword}" eliminada.`);
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
@@ -220,11 +214,19 @@ function QuickCaptureModalContent({
     const nextPrefs: QuickCapturePrefs = {
       lastType: type,
       lastCategoryId: categoryId || null,
-      lastExpenseCategoryId: expenseCategoryId || null,
-      lastIncomeCategoryId: incomeCategoryId || null,
+      lastExpenseCategoryId:
+        type === "gasto" ? categoryId || null : prefs.lastExpenseCategoryId,
+      lastIncomeCategoryId:
+        type === "ingreso" ? categoryId || null : prefs.lastIncomeCategoryId,
       lastCurrency: currency
     };
 
+    setAmount("");
+    setDescription("");
+    setExpenseCategoryId("");
+    setIncomeCategoryId("");
+    setOccurredAt(todayIso());
+    setUndoSnapshot(null);
     onSaved(res.data, nextPrefs);
     onClose();
   }
@@ -463,7 +465,7 @@ function QuickCaptureModalContent({
                         </span>
                         <button
                           type="button"
-                          onClick={() => removeRule(rule.id)}
+                          onClick={() => setDeletingRule(rule)}
                           aria-label={`Eliminar regla ${rule.keyword}`}
                           className="text-slate-400 hover:text-rose-600"
                         >
@@ -506,6 +508,15 @@ function QuickCaptureModalContent({
           </div>
         </form>
       </div>
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deletingRule)}
+        title="Eliminar regla de autocompletado"
+        description="Esta acción eliminará la palabra clave sugerida de tu captura rápida."
+        itemLabel={deletingRule?.keyword}
+        onClose={() => setDeletingRule(null)}
+        onConfirm={confirmDeleteRule}
+      />
     </div>
   );
 }

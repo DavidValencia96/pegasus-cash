@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest, invalidateApiCache } from "../../lib/api";
+import { getLocalTimeZone, toDayKeyInTimeZone } from "../../lib/date";
 import { useAuth } from "../../context/AuthContext";
 import type { NavTab } from "../../components/Sidebar";
 import { ErrorBanner, TransactionsSkeleton } from "../../components/FeedbackStates";
+import { ConfirmDeleteModal } from "../../components/ConfirmDeleteModal";
 import type { Category } from "../categories/types";
 import { TransactionForm } from "./components/TransactionForm";
 import { TransactionFilters } from "./components/TransactionFilters";
@@ -21,13 +23,8 @@ import type {
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
-function toLocalDayKey(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.slice(0, 10);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+function resolveTxCurrency(tx: Transaction): CurrencyCode {
+  return tx.currency === "USD" ? "USD" : "COP";
 }
 
 function readInitialUrlFilters(): {
@@ -91,11 +88,13 @@ export function TransactionsPage({
   onNavigateTab
 }: TransactionsPageProps) {
   const { user } = useAuth();
+  const timeZone = useMemo(() => getLocalTimeZone(), []);
   const defaultCurrency: CurrencyCode =
     (user as { currency?: CurrencyCode } | null)?.currency === "USD" ? "USD" : "COP";
 
   const { prefs, savePrefs } = useQuickCapturePrefs(user?.id, defaultCurrency);
-  const currency: CurrencyCode = prefs.lastCurrency || defaultCurrency;
+  const [currencyOverride, setCurrencyOverride] = useState<CurrencyCode | null>(null);
+  const currency: CurrencyCode = currencyOverride ?? (prefs.lastCurrency || defaultCurrency);
 
   const initialFilters = useMemo(() => readInitialUrlFilters(), []);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -105,6 +104,8 @@ export function TransactionsPage({
   const [dateRange, setDateRange] = useState<DateRangeFilter>(initialFilters.dateRange);
   const [anchorTimeMs, setAnchorTimeMs] = useState<number>(0);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [manualQuickOpen, setManualQuickOpen] = useState(false);
   const [dismissedSignal, setDismissedSignal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -171,6 +172,11 @@ export function TransactionsPage({
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
+  function handleCurrencySwitch(nextCurrency: CurrencyCode) {
+    setCurrencyOverride(nextCurrency);
+    savePrefs({ ...prefs, lastCurrency: nextCurrency });
+  }
+
   function updateTypeFilter(next: TransactionFilterType) {
     setTypeFilter(next);
     syncUrlFilters(next, period, dateRange);
@@ -183,8 +189,12 @@ export function TransactionsPage({
   }
 
   function updateDateRange(next: DateRangeFilter) {
+    const nextPeriod: PeriodFilter = next.from || next.to ? "custom" : period;
     setDateRange(next);
-    syncUrlFilters(typeFilter, period, next);
+    if (nextPeriod !== period) {
+      setPeriod(nextPeriod);
+    }
+    syncUrlFilters(typeFilter, nextPeriod, next);
   }
 
   function handleGoToDebts() {
@@ -202,40 +212,59 @@ export function TransactionsPage({
     window.setTimeout(() => setToast(""), 2800);
   }
 
-  async function handleDelete(id: string) {
+  async function confirmDeleteTransaction() {
+    if (!deletingTx) return;
     setError("");
     setErrorRequestId(undefined);
-    const res = await apiRequest(`/api/transactions/${id}`, { method: "DELETE" });
+    setDeleting(true);
+
+    const res = await apiRequest(`/api/transactions/${deletingTx.id}`, {
+      method: "DELETE"
+    });
+    setDeleting(false);
+
     if (res.ok) {
-      setTransactions((prev) => prev.filter((item) => item.id !== id));
+      const deletedId = deletingTx.id;
+      invalidateApiCache("/api/transactions");
+      setTransactions((prev) => prev.filter((item) => item.id !== deletedId));
+      setDeletingTx(null);
       showToast("Movimiento eliminado.");
     } else {
       setError(res.error ?? "No se pudo eliminar el movimiento.");
       setErrorRequestId(res.requestId);
+      setDeletingTx(null);
     }
   }
 
+  const currencyTransactions = useMemo(
+    () => transactions.filter((tx) => resolveTxCurrency(tx) === currency),
+    [transactions, currency]
+  );
+
   const periodItems = useMemo(() => {
-    if (period === "all") return transactions;
+    if (period === "all") return currencyTransactions;
 
     if (period === "custom") {
-      return transactions.filter((tx) => {
-        const day = toLocalDayKey(tx.occurred_at);
+      return currencyTransactions.filter((tx) => {
+        const day = toDayKeyInTimeZone(tx.occurred_at, timeZone);
         if (dateRange.from && day < dateRange.from) return false;
         if (dateRange.to && day > dateRange.to) return false;
         return true;
       });
     }
 
-    if (!anchorTimeMs) return transactions;
+    if (!anchorTimeMs) return currencyTransactions;
     const now = new Date(anchorTimeMs);
-    const cutoff =
+    const cutoffDate =
       period === "this_month"
         ? new Date(now.getFullYear(), now.getMonth(), 1)
         : new Date(anchorTimeMs - THIRTY_DAYS_MS);
+    const cutoffKey = toDayKeyInTimeZone(cutoffDate.toISOString(), timeZone);
 
-    return transactions.filter((tx) => new Date(tx.occurred_at) >= cutoff);
-  }, [transactions, period, dateRange, anchorTimeMs]);
+    return currencyTransactions.filter(
+      (tx) => toDayKeyInTimeZone(tx.occurred_at, timeZone) >= cutoffKey
+    );
+  }, [currencyTransactions, period, dateRange, anchorTimeMs, timeZone]);
 
   const { incomeTotal, expenseTotal } = useMemo(() => {
     return periodItems.reduce(
@@ -255,11 +284,32 @@ export function TransactionsPage({
   }, [periodItems, typeFilter]);
 
   return (
-    <div className="space-y-5 pb-16">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className="space-y-5 pb-20">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Movimientos</h1>
           <p className="text-sm text-slate-500">Registra y controla tus ingresos y gastos.</p>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Filtrar movimientos por moneda"
+          className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5"
+        >
+          {(["COP", "USD"] as const).map((code) => (
+            <button
+              key={code}
+              type="button"
+              onClick={() => handleCurrencySwitch(code)}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                currency === code
+                  ? "bg-teal-700 text-white"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              }`}
+            >
+              {code}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -280,9 +330,6 @@ export function TransactionsPage({
         userId={user?.id}
         categories={categories}
         currency={currency}
-        onCurrencyChange={(nextCurrency) =>
-          savePrefs({ ...prefs, lastCurrency: nextCurrency })
-        }
         currentMonthIncome={incomeTotal}
         currentMonthExpenses={expenseTotal}
         onTransactionCreated={(created) => {
@@ -293,12 +340,15 @@ export function TransactionsPage({
       />
 
       <TransactionForm
-        key={`${prefs.lastType}-${prefs.lastCategoryId ?? ""}-${prefs.lastCurrency}`}
+        key={`${currency}-${prefs.lastType}`}
         categories={categories}
-        transactions={transactions}
-        currency={defaultCurrency}
+        transactions={currencyTransactions}
+        currency={currency}
         prefs={prefs}
-        onPrefsChange={savePrefs}
+        onPrefsChange={(nextPrefs) => {
+          setCurrencyOverride(nextPrefs.lastCurrency);
+          savePrefs(nextPrefs);
+        }}
         onCreated={(created) => {
           setAnchorTimeMs(Date.now());
           setTransactions((prev) => [created, ...prev]);
@@ -326,9 +376,13 @@ export function TransactionsPage({
       ) : (
         <TransactionTable
           items={visibleItems}
+          allCurrencyItems={currencyTransactions}
           currency={currency}
           onEdit={(tx) => setEditingTx(tx)}
-          onDelete={(id) => void handleDelete(id)}
+          onDelete={(id) => {
+            const target = transactions.find((t) => t.id === id) ?? null;
+            if (target) setDeletingTx(target);
+          }}
         />
       )}
 
@@ -336,7 +390,7 @@ export function TransactionsPage({
         <TransactionEditModal
           transaction={editingTx}
           categories={categories}
-          transactions={transactions}
+          transactions={currencyTransactions}
           currency={currency}
           onClose={() => setEditingTx(null)}
           onSaved={(updated) => {
@@ -348,17 +402,28 @@ export function TransactionsPage({
         />
       )}
 
+      <ConfirmDeleteModal
+        isOpen={Boolean(deletingTx)}
+        title="Eliminar movimiento"
+        description="Esta acción eliminará el movimiento de forma permanente."
+        itemLabel={deletingTx?.description}
+        loading={deleting}
+        onClose={() => setDeletingTx(null)}
+        onConfirm={() => void confirmDeleteTransaction()}
+      />
+
       <QuickCaptureFab onClick={() => setManualQuickOpen(true)} />
 
       <QuickCaptureModal
-        key={`${quickOpenSignal}-${prefs.lastType}-${prefs.lastCategoryId ?? ""}-${prefs.lastCurrency}`}
+        key={`${quickOpenSignal}-${manualQuickOpen ? "open" : "closed"}-${currency}`}
         isOpen={quickOpen}
         categories={categories}
-        transactions={transactions}
-        defaultCurrency={defaultCurrency}
-        prefs={prefs}
+        transactions={currencyTransactions}
+        defaultCurrency={currency}
+        prefs={{ ...prefs, lastCurrency: currency }}
         onClose={closeQuickCapture}
         onSaved={(created, nextPrefs) => {
+          setCurrencyOverride(nextPrefs.lastCurrency);
           savePrefs(nextPrefs);
           setAnchorTimeMs(Date.now());
           setTransactions((prev) => [created, ...prev]);

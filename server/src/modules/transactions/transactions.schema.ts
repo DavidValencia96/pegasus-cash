@@ -11,6 +11,7 @@ const occurredAtSchema = z
 
 export const createTransactionSchema = z.object({
   categoryId: z.string().uuid().nullable().optional(),
+  debtId: z.string().uuid().nullable().optional(),
   type: z.enum(["gasto", "ingreso"]),
   amount: z.coerce.number().positive().max(999999999.99),
   currency: currencySchema.optional(),
@@ -21,6 +22,7 @@ export const createTransactionSchema = z.object({
 
 export const updateTransactionSchema = z.object({
   categoryId: z.string().uuid().nullable().optional(),
+  debtId: z.string().uuid().nullable().optional(),
   type: z.enum(["gasto", "ingreso"]).optional(),
   amount: z.coerce.number().positive().max(999999999.99).optional(),
   currency: currencySchema.optional(),
@@ -37,6 +39,7 @@ export const listTransactionsQuerySchema = z.object({
   type: z.enum(["gasto", "ingreso"]).optional(),
   currency: currencySchema.optional(),
   categoryId: z.string().uuid().optional(),
+  debtId: z.string().uuid().optional(),
   from: z.string().optional(),
   to: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),

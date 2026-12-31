@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Calculator, Loader2 } from "lucide-react";
-import { apiRequest } from "../../lib/api";
+import { apiRequest, invalidateApiCache } from "../../lib/api";
+import { getLocalTimeZone, toDayKeyInTimeZone } from "../../lib/date";
 import { useAuth } from "../../context/AuthContext";
+import { ErrorBanner } from "../../components/FeedbackStates";
+import { ConfirmDeleteModal } from "../../components/ConfirmDeleteModal";
 import type { Category } from "../categories/types";
 import type { CurrencyCode, Transaction } from "../transactions/types";
 import type { Debt } from "../debts/types";
 import { QuickCaptureFab } from "../transactions/components/QuickCaptureFab";
 import { QuickCaptureModal } from "../transactions/components/QuickCaptureModal";
+import { TransactionEditModal } from "../transactions/components/TransactionEditModal";
 import { RecurringRulesPanel } from "../transactions/components/RecurringRulesPanel";
 import { useQuickCapturePrefs } from "../transactions/hooks/useQuickCapturePrefs";
 import { useRecurringRules } from "../transactions/hooks/useRecurringRules";
@@ -35,6 +39,7 @@ interface DashboardPageProps {
 
 export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
   const { user } = useAuth();
+  const timeZone = useMemo(() => getLocalTimeZone(), []);
   const defaultCurrency: CurrencyCode =
     (user as { currency?: CurrencyCode } | null)?.currency === "USD" ? "USD" : "COP";
 
@@ -51,10 +56,15 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
   const [anchorNowMs, setAnchorNowMs] = useState<number>(0);
   const [creditModalOpen, setCreditModalOpen] = useState(false);
   const [manualQuickOpen, setManualQuickOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [dismissedSignal, setDismissedSignal] = useState(0);
   const [toast, setToast] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [errorRequestId, setErrorRequestId] = useState<string | undefined>(undefined);
+  const toastTimerRef = useRef<number | null>(null);
 
   const signalQuickOpen = quickOpenSignal > 0 && quickOpenSignal !== dismissedSignal;
   const quickOpen = manualQuickOpen || signalQuickOpen;
@@ -71,48 +81,103 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
     savePrefs({ ...prefs, lastCurrency: nextCurrency });
   }
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      const [txRes, debtRes, catRes] = await Promise.all([
-        apiRequest<Transaction[]>("/api/transactions"),
-        apiRequest<Debt[]>("/api/debts"),
-        apiRequest<Category[]>("/api/categories")
-      ]);
-      if (!active) return;
-
-      if (txRes.ok && txRes.data) {
-        setAnchorNowMs(Date.now());
-        setTransactions(txRes.data);
-      } else {
-        setError(txRes.error ?? "No se pudieron cargar los movimientos");
-      }
-
-      if (debtRes.ok && debtRes.data) setDebts(debtRes.data);
-      if (catRes.ok && catRes.data) setCategories(catRes.data);
-      setLoading(false);
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
     }
-    void load();
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast("");
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
+
+  useEffect(() => {
     return () => {
-      active = false;
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
     };
   }, []);
 
-  function showToast(msg: string) {
-    setToast(msg);
-    window.setTimeout(() => setToast(""), 2800);
-  }
+  const loadDashboard = useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) invalidateApiCache("/api/");
+    setLoading(true);
+    setError("");
+    setErrorRequestId(undefined);
+
+    const [txRes, debtRes, catRes] = await Promise.all([
+      apiRequest<Transaction[]>("/api/transactions", {
+        cache: forceRefresh ? "no-store" : "default"
+      }),
+      apiRequest<Debt[]>("/api/debts", {
+        cache: forceRefresh ? "no-store" : "default"
+      }),
+      apiRequest<Category[]>("/api/categories", {
+        cache: forceRefresh ? "no-store" : "default"
+      })
+    ]);
+
+    if (txRes.ok && txRes.data) {
+      setAnchorNowMs(Date.now());
+      setTransactions(txRes.data);
+    } else {
+      setError(txRes.error ?? "No se pudieron cargar los movimientos");
+      setErrorRequestId(txRes.requestId);
+    }
+
+    if (debtRes.ok && debtRes.data) setDebts(debtRes.data);
+    if (catRes.ok && catRes.data) setCategories(catRes.data);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      await loadDashboard(false);
+      if (!active) return;
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadDashboard]);
+
+  const confirmDeleteTransaction = useCallback(async () => {
+    if (!deletingTx) return;
+    setDeleting(true);
+
+    const res = await apiRequest(`/api/transactions/${deletingTx.id}`, {
+      method: "DELETE"
+    });
+    setDeleting(false);
+
+    if (!res.ok) {
+      showToast(res.error ?? "No se pudo eliminar el movimiento.");
+      setDeletingTx(null);
+      return;
+    }
+
+    const deletedId = deletingTx.id;
+    invalidateApiCache("/api/transactions");
+    setAnchorNowMs(Date.now());
+    setTransactions((prev) => prev.filter((item) => item.id !== deletedId));
+    setDeletingTx(null);
+    showToast("Movimiento eliminado.");
+  }, [deletingTx, showToast]);
 
   const filteredTransactions = useMemo(() => {
     if (period === "all" || !anchorNowMs) return transactions;
     const now = new Date(anchorNowMs);
-    const cutoff =
+    const cutoffDate =
       period === "this_month"
         ? new Date(now.getFullYear(), now.getMonth(), 1)
         : new Date(anchorNowMs - THIRTY_DAYS_MS);
+    const cutoffKey = toDayKeyInTimeZone(cutoffDate.toISOString(), timeZone);
 
-    return transactions.filter((tx) => new Date(tx.occurred_at) >= cutoff);
-  }, [transactions, period, anchorNowMs]);
+    return transactions.filter(
+      (tx) => toDayKeyInTimeZone(tx.occurred_at, timeZone) >= cutoffKey
+    );
+  }, [transactions, period, anchorNowMs, timeZone]);
 
   const recurringImpact = useMemo(
     () => getImpactForCurrency(activeCurrency),
@@ -203,7 +268,7 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
                 className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
                   activeCurrency === code
                     ? "bg-teal-700 text-white"
-                    : "text-slate-600 hover:text-slate-900"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
               >
                 {code}
@@ -237,12 +302,22 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
       </div>
 
       {toast && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+        <div
+          role="status"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
+        >
           {toast}
         </div>
       )}
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <ErrorBanner
+          message={error}
+          requestId={errorRequestId}
+          retrying={loading}
+          onRetry={() => void loadDashboard(true)}
+        />
+      )}
 
       <SummaryCards
         totalIncome={summary.totalIncome}
@@ -260,6 +335,7 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
         currentMonthIncome={summary.totalsByCurrency[activeCurrency].income}
         currentMonthExpenses={summary.totalsByCurrency[activeCurrency].expenses}
         onTransactionCreated={(created) => {
+          invalidateApiCache("/api/transactions");
           if (created.currency === "COP" || created.currency === "USD") {
             setActiveCurrency(created.currency);
           }
@@ -280,6 +356,8 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
         categories={categories}
         transactions={filteredTransactions}
         currency={activeCurrency}
+        onEditTransaction={(tx) => setEditingTx(tx)}
+        onDeleteTransaction={(tx) => setDeletingTx(tx)}
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -297,8 +375,37 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
           transactions={filteredTransactions}
           debts={debts}
           currency={activeCurrency}
+          onEditTransaction={(tx) => setEditingTx(tx)}
+          onDeleteTransaction={(tx) => setDeletingTx(tx)}
         />
       </div>
+
+      {editingTx && (
+        <TransactionEditModal
+          key={`${editingTx.id}-${editingTx.amount}-${editingTx.occurred_at}`}
+          transaction={editingTx}
+          categories={categories}
+          onClose={() => setEditingTx(null)}
+          onSaved={(updated) => {
+            invalidateApiCache("/api/transactions");
+            setAnchorNowMs(Date.now());
+            setTransactions((prev) =>
+              prev.map((item) => (item.id === updated.id ? updated : item))
+            );
+            showToast("Movimiento actualizado.");
+          }}
+        />
+      )}
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deletingTx)}
+        title="Eliminar movimiento"
+        description="Esta acción eliminará el movimiento de forma permanente."
+        itemLabel={deletingTx?.description}
+        loading={deleting}
+        onClose={() => setDeletingTx(null)}
+        onConfirm={() => void confirmDeleteTransaction()}
+      />
 
       {creditModalOpen && (
         <CreditSimulatorModal
@@ -310,6 +417,7 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
           currency={activeCurrency}
           onClose={() => setCreditModalOpen(false)}
           onDebtCreated={(created) => {
+            invalidateApiCache("/api/debts");
             setDebts((prev) => [created, ...prev]);
             showToast("Crédito simulado guardado en Deudas.");
           }}
@@ -319,15 +427,16 @@ export function DashboardPage({ quickOpenSignal = 0 }: DashboardPageProps) {
       <QuickCaptureFab onClick={() => setManualQuickOpen(true)} />
 
       <QuickCaptureModal
-        key={`${quickOpenSignal}-${prefs.lastType}-${prefs.lastCategoryId ?? ""}-${prefs.lastCurrency}`}
+        key={`${quickOpenSignal}-${manualQuickOpen ? "open" : "closed"}-${activeCurrency}`}
         isOpen={quickOpen}
         categories={categories}
         transactions={transactions}
-        defaultCurrency={defaultCurrency}
-        prefs={prefs}
+        defaultCurrency={activeCurrency}
+        prefs={{ ...prefs, lastCurrency: activeCurrency }}
         onClose={closeQuickCapture}
         onSaved={(created, nextPrefs) => {
           savePrefs(nextPrefs);
+          invalidateApiCache("/api/transactions");
           if (created.currency === "COP" || created.currency === "USD") {
             setActiveCurrency(created.currency);
           }

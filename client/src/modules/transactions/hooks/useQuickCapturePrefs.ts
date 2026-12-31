@@ -69,6 +69,7 @@ export function useQuickCapturePrefs(
   defaultCurrency: CurrencyCode
 ) {
   const storageKey = getStorageKey(userId);
+  const [serverPrefsSupported, setServerPrefsSupported] = useState(true);
 
   const [prefs, setPrefs] = useState<QuickCapturePrefs>(() => {
     try {
@@ -79,11 +80,16 @@ export function useQuickCapturePrefs(
   });
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !serverPrefsSupported) return;
     let active = true;
     void (async () => {
       const res = await apiRequest<QuickCapturePrefs>("/api/recurring/prefs");
-      if (!active || !res.ok || !res.data) return;
+      if (!active) return;
+      if (res.status === 404) {
+        setServerPrefsSupported(false);
+        return;
+      }
+      if (!res.ok || !res.data) return;
       const synced = normalizePrefs(res.data, defaultCurrency);
       setPrefs(synced);
       try {
@@ -95,7 +101,7 @@ export function useQuickCapturePrefs(
     return () => {
       active = false;
     };
-  }, [userId, defaultCurrency, storageKey]);
+  }, [userId, defaultCurrency, storageKey, serverPrefsSupported]);
 
   const savePrefs = useCallback(
     (next: QuickCapturePrefs) => {
@@ -106,14 +112,16 @@ export function useQuickCapturePrefs(
       } catch {
         // Ignorar fallos de cuota
       }
-      if (userId) {
+      if (userId && serverPrefsSupported) {
         void apiRequest<QuickCapturePrefs>("/api/recurring/prefs", {
           method: "PUT",
           body: JSON.stringify(normalized)
+        }).then((res) => {
+          if (res.status === 404) setServerPrefsSupported(false);
         });
       }
     },
-    [storageKey, defaultCurrency, userId]
+    [storageKey, defaultCurrency, userId, serverPrefsSupported]
   );
 
   return { prefs, savePrefs };

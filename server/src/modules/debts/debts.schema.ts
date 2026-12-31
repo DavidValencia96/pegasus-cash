@@ -10,6 +10,7 @@ export const createDebtSchema = z.object({
   totalAmount: z.number().positive().max(999999999.99),
   paidAmount: z.number().nonnegative().max(999999999.99).default(0),
   dueDate: z.string().regex(dateRegex, "Formato YYYY-MM-DD").nullable().optional(),
+  termMonths: z.number().int().min(1).max(600).nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional()
 }).strict();
 

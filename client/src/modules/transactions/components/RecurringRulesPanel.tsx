@@ -9,19 +9,20 @@ import {
   Plus,
   Trash2
 } from "lucide-react";
+import { ConfirmDeleteModal } from "../../../components/ConfirmDeleteModal";
 import type { Category } from "../../categories/types";
 import type { CurrencyCode, Transaction, TransactionType } from "../types";
 import {
   getExpectedOccurrencesInMonth,
   useRecurringRules,
-  type RecurrenceFrequency
+  type RecurrenceFrequency,
+  type RecurringRule
 } from "../hooks/useRecurringRules";
 
 interface RecurringRulesPanelProps {
   userId?: string | null;
   categories: Category[];
   currency: CurrencyCode;
-  onCurrencyChange?: (nextCurrency: CurrencyCode) => void;
   currentMonthIncome: number;
   currentMonthExpenses: number;
   onTransactionCreated: (tx: Transaction) => void;
@@ -47,7 +48,6 @@ export function RecurringRulesPanel({
   userId,
   categories,
   currency,
-  onCurrencyChange,
   currentMonthIncome,
   currentMonthExpenses,
   onTransactionCreated,
@@ -71,6 +71,7 @@ export function RecurringRulesPanel({
   const [frequency, setFrequency] = useState<RecurrenceFrequency>("mensual");
   const [dayOfMonth, setDayOfMonth] = useState("1");
   const [categoryId, setCategoryId] = useState("");
+  const [deletingRule, setDeletingRule] = useState<RecurringRule | null>(null);
   const [error, setError] = useState("");
 
   const categoryNameMap = useMemo(
@@ -138,6 +139,13 @@ export function RecurringRulesPanel({
     }
   }
 
+  function confirmDeleteRule() {
+    if (!deletingRule) return;
+    removeRule(deletingRule.id);
+    setDeletingRule(null);
+    onFeedback?.("Regla recurrente eliminada.");
+  }
+
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -172,29 +180,6 @@ export function RecurringRulesPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {onCurrencyChange && (
-            <div
-              role="group"
-              aria-label="Moneda de reglas recurrentes"
-              className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5"
-            >
-              {(["COP", "USD"] as const).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => onCurrencyChange(code)}
-                  className={`rounded-md px-2 py-1 text-xs font-semibold transition ${
-                    currency === code
-                      ? "bg-white text-teal-800 shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {code}
-                </button>
-              ))}
-            </div>
-          )}
-
           {impact.pendingCount > 0 && (
             <button
               type="button"
@@ -353,7 +338,7 @@ export function RecurringRulesPanel({
                       </button>
                       <button
                         type="button"
-                        onClick={() => removeRule(rule.id)}
+                        onClick={() => setDeletingRule(rule)}
                         aria-label={`Eliminar regla ${rule.description}`}
                         className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                       >
@@ -367,6 +352,15 @@ export function RecurringRulesPanel({
           )}
         </div>
       )}
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deletingRule)}
+        title="Eliminar regla recurrente"
+        description="Esta acción eliminará la regla de tu lista. Los movimientos ya aplicados no se borrarán."
+        itemLabel={deletingRule?.description}
+        onClose={() => setDeletingRule(null)}
+        onConfirm={confirmDeleteRule}
+      />
     </section>
   );
 }
