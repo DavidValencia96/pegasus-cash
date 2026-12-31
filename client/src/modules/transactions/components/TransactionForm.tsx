@@ -10,6 +10,7 @@ import {
   Undo2
 } from "lucide-react";
 import { apiRequest } from "../../../lib/api";
+import { getLocalTimeZone, todayIsoInTimeZone } from "../../../lib/date";
 import { useAuth } from "../../../context/AuthContext";
 import type { Category } from "../../categories/types";
 import type { Transaction, TransactionType } from "../types";
@@ -30,22 +31,6 @@ interface TransactionFormProps {
   onCreated: (tx: Transaction) => void;
 }
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
-
-function resolveCategoryForType(
-  categories: Category[],
-  prefs: QuickCapturePrefs | undefined,
-  txType: TransactionType
-): string {
-  if (!prefs) return "";
-  const candidate =
-    txType === "ingreso"
-      ? (prefs.lastIncomeCategoryId ?? (prefs.lastType === "ingreso" ? prefs.lastCategoryId : null))
-      : (prefs.lastExpenseCategoryId ?? (prefs.lastType === "gasto" ? prefs.lastCategoryId : null));
-  if (!candidate) return "";
-  return categories.some((c) => c.id === candidate && c.type === txType) ? candidate : "";
-}
-
 interface AppliedSnapshot {
   type: TransactionType;
   currency: CurrencyCode;
@@ -63,19 +48,15 @@ export function TransactionForm({
 }: TransactionFormProps) {
   const { user } = useAuth();
   const { rules: customRules, addRule, removeRule } = useCustomAutocompleteRules(user?.id);
+  const timeZone = useMemo(() => getLocalTimeZone(), []);
+  const todayIso = () => todayIsoInTimeZone(timeZone);
 
-  const [type, setType] = useState<TransactionType>(prefs?.lastType ?? "gasto");
-  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(
-    prefs?.lastCurrency ?? currency
-  );
+  const [type, setType] = useState<TransactionType>("gasto");
+  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(currency);
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
-  const [expenseCategoryId, setExpenseCategoryId] = useState(() =>
-    resolveCategoryForType(categories, prefs, "gasto")
-  );
-  const [incomeCategoryId, setIncomeCategoryId] = useState(() =>
-    resolveCategoryForType(categories, prefs, "ingreso")
-  );
+  const [expenseCategoryId, setExpenseCategoryId] = useState("");
+  const [incomeCategoryId, setIncomeCategoryId] = useState("");
   const [occurredAt, setOccurredAt] = useState(todayIso);
   const [error, setError] = useState("");
   const [ruleFeedback, setRuleFeedback] = useState("");
@@ -176,18 +157,21 @@ export function TransactionForm({
     }
 
     onPrefsChange?.({
-      lastType: type,
-      lastCategoryId: categoryId || null,
-      lastExpenseCategoryId: expenseCategoryId || null,
-      lastIncomeCategoryId: incomeCategoryId || null,
+      lastType: prefs?.lastType ?? "gasto",
+      lastCategoryId: null,
+      lastExpenseCategoryId: null,
+      lastIncomeCategoryId: null,
       lastCurrency: selectedCurrency
     });
 
     onCreated(res.data);
+    setType("gasto");
     setAmount("");
     setDescription("");
-    setUndoSnapshot(null);
+    setExpenseCategoryId("");
+    setIncomeCategoryId("");
     setOccurredAt(todayIso());
+    setUndoSnapshot(null);
   }
 
   return (

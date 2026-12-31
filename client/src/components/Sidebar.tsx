@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   LayoutDashboard,
   ArrowLeftRight,
@@ -39,7 +40,18 @@ function getInitials(fullName?: string, email?: string) {
 
 export function Sidebar({ activeTab, onSelectTab, isOpen, onClose }: SidebarProps) {
   const { user, logout } = useAuth();
+  const [loggingOut, setLoggingOut] = useState(false);
   const initials = getInitials(user?.fullName, user?.email);
+
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      setLoggingOut(false);
+    }
+  }
 
   return (
     <>
@@ -55,7 +67,6 @@ export function Sidebar({ activeTab, onSelectTab, isOpen, onClose }: SidebarProp
           isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
-        {/* Cabecera de marca */}
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-100 px-5">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-700 text-white shadow-xs ring-1 ring-teal-800/15">
@@ -81,7 +92,6 @@ export function Sidebar({ activeTab, onSelectTab, isOpen, onClose }: SidebarProp
           </button>
         </div>
 
-        {/* Navegación principal */}
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4 lg:overflow-y-hidden">
           <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Menú
@@ -125,7 +135,6 @@ export function Sidebar({ activeTab, onSelectTab, isOpen, onClose }: SidebarProp
           })}
         </nav>
 
-        {/* Tarjeta inferior de perfil y sesión */}
         <div className="shrink-0 border-t border-slate-100 p-3.5">
           <button
             type="button"
@@ -154,11 +163,12 @@ export function Sidebar({ activeTab, onSelectTab, isOpen, onClose }: SidebarProp
 
           <button
             type="button"
-            onClick={() => void logout()}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-rose-600 transition hover:bg-rose-50 hover:text-rose-700"
+            disabled={loggingOut}
+            onClick={() => void handleLogout()}
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-rose-600 transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60"
           >
             <LogOut className="h-4 w-4" />
-            Cerrar sesión
+            {loggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
           </button>
         </div>
       </aside>

@@ -6,7 +6,7 @@ import {
   useEffect,
   type ReactNode
 } from "react";
-import { apiRequest, setUnauthorizedHandler } from "../lib/api";
+import { apiRequest, invalidateApiCache, setUnauthorizedHandler } from "../lib/api";
 
 export interface AuthUser {
   id: string;
@@ -27,11 +27,43 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+async function clearBrowserAppCaches(): Promise<void> {
+  invalidateApiCache("/api/");
+  if (typeof window === "undefined") return;
+
+  try {
+    window.sessionStorage.clear();
+  } catch {
+    // Ignorar restricciones de almacenamiento en contextos privados
+  }
+
+  try {
+    for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+      const key = window.localStorage.key(i);
+      if (key && (key.startsWith("pegasus_") || key.includes("cache") || key.includes("prefs"))) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Ignorar restricciones de almacenamiento en contextos privados
+  }
+
+  try {
+    if ("caches" in window) {
+      const keys = await window.caches.keys();
+      await Promise.all(keys.map((k) => window.caches.delete(k)));
+    }
+  } catch {
+    // Ignorar si Cache Storage no está disponible
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
 
   const clearClientSession = useCallback(() => {
+    invalidateApiCache("/api/");
     setUser(null);
   }, []);
 
@@ -81,6 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify({ email, password })
     });
     if (res.ok && res.user) {
+      invalidateApiCache("/api/");
       setUser(res.user);
       return { ok: true };
     }
@@ -104,8 +137,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await apiRequest("/api/auth/logout", { method: "POST" });
-    setUser(null);
+    try {
+      await apiRequest("/api/auth/logout", { method: "POST" });
+    } finally {
+      await clearBrowserAppCaches();
+      setUser(null);
+    }
   }, []);
 
   return (

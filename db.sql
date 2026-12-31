@@ -92,9 +92,11 @@ CREATE TABLE IF NOT EXISTS debts (
     user_id      CHAR(36) NOT NULL,
     category_id  CHAR(36) NULL,
     creditor     VARCHAR(120) NOT NULL,
+    currency     ENUM('COP', 'USD') NOT NULL DEFAULT 'COP',
     total_amount DECIMAL(14, 2) NOT NULL,
     paid_amount  DECIMAL(14, 2) NOT NULL DEFAULT 0.00,
     due_date     DATE NULL,
+    term_months  SMALLINT UNSIGNED NULL,
     status       ENUM('pendiente', 'parcial', 'pagada') NOT NULL DEFAULT 'pendiente',
     notes        VARCHAR(500) NULL,
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -191,11 +193,12 @@ CREATE TABLE IF NOT EXISTS user_quick_capture_prefs (
     CONSTRAINT fk_prefs_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 13. PARCHE IDEMPOTENTE PARA BASES YA EXISTENTES (evita #1060 / #1061)
-DROP PROCEDURE IF EXISTS pegasus_ensure_transactions_fx;
+-- 13. PARCHES IDEMPOTENTES PARA BASES YA EXISTENTES (local y producción)
+DROP PROCEDURE IF EXISTS pegasus_ensure_schema_updates;
 DELIMITER //
-CREATE PROCEDURE pegasus_ensure_transactions_fx()
+CREATE PROCEDURE pegasus_ensure_schema_updates()
 BEGIN
+  -- transactions.currency
   IF NOT EXISTS (
     SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'transactions' AND COLUMN_NAME = 'currency'
@@ -203,6 +206,7 @@ BEGIN
     ALTER TABLE transactions ADD COLUMN currency CHAR(3) NOT NULL DEFAULT 'COP' AFTER amount;
   END IF;
 
+  -- transactions.fx_rate
   IF NOT EXISTS (
     SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'transactions' AND COLUMN_NAME = 'fx_rate'
@@ -210,18 +214,70 @@ BEGIN
     ALTER TABLE transactions ADD COLUMN fx_rate DECIMAL(14, 6) NULL AFTER currency;
   END IF;
 
+  -- transactions index
   IF NOT EXISTS (
     SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'transactions' AND INDEX_NAME = 'idx_tx_user_currency'
   ) THEN
     ALTER TABLE transactions ADD INDEX idx_tx_user_currency (user_id, currency, occurred_at);
   END IF;
+
+  -- debts.currency
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'debts' AND COLUMN_NAME = 'currency'
+  ) THEN
+    ALTER TABLE debts ADD COLUMN currency ENUM('COP', 'USD') NOT NULL DEFAULT 'COP' AFTER creditor;
+  END IF;
+
+  -- debts.term_months
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'debts' AND COLUMN_NAME = 'term_months'
+  ) THEN
+    ALTER TABLE debts ADD COLUMN term_months SMALLINT UNSIGNED NULL AFTER due_date;
+  END IF;
 END //
 DELIMITER ;
 
-CALL pegasus_ensure_transactions_fx();
-DROP PROCEDURE IF EXISTS pegasus_ensure_transactions_fx;
+USE finanzas_app;
 
+CREATE TABLE IF NOT EXISTS debt_payments (
+    id                  CHAR(36) PRIMARY KEY,
+    debt_id             CHAR(36) NOT NULL,
+    user_id             CHAR(36) NOT NULL,
+    amount              DECIMAL(14, 2) NOT NULL,
+    currency            ENUM('COP', 'USD') NOT NULL DEFAULT 'COP',
+    recorded_as_expense TINYINT(1) NOT NULL DEFAULT 0,
+    transaction_id      CHAR(36) NULL,
+    note                VARCHAR(255) NULL,
+    paid_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_debt_payments_debt (debt_id, paid_at DESC),
+    INDEX idx_debt_payments_user (user_id, created_at DESC),
+    CONSTRAINT fk_dp_debt FOREIGN KEY (debt_id) REFERENCES debts(id) ON DELETE CASCADE,
+    CONSTRAINT fk_dp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_dp_tx FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-ALTER TABLE debts
-  ADD COLUMN currency ENUM('COP', 'USD') NOT NULL DEFAULT 'COP' AFTER creditor;
+DROP PROCEDURE IF EXISTS pegasus_ensure_debt_payments_updates;
+DELIMITER //
+CREATE PROCEDURE pegasus_ensure_debt_payments_updates()
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'transactions' AND COLUMN_NAME = 'debt_id'
+  ) THEN
+    ALTER TABLE transactions ADD COLUMN debt_id CHAR(36) NULL AFTER category_id;
+    ALTER TABLE transactions
+      ADD CONSTRAINT fk_tx_debt FOREIGN KEY (debt_id) REFERENCES debts(id) ON DELETE SET NULL;
+  END IF;
+END //
+DELIMITER ;
+
+CALL pegasus_ensure_debt_payments_updates();
+DROP PROCEDURE IF EXISTS pegasus_ensure_debt_payments_updates;
+
+CALL pegasus_ensure_schema_updates();
+DROP PROCEDURE IF EXISTS pegasus_ensure_schema_updates;
+

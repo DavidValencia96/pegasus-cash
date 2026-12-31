@@ -22,7 +22,13 @@ function normalizeNumericInput(raw: string | number): string {
 function toDateInputValue(raw: string | null): string {
   if (!raw) return "";
   const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw.trim());
-  return match ? match[1]! : raw.slice(0, 10);
+  if (match) return match[1]!;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return raw.slice(0, 10);
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, "0");
+  const d = String(parsed.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 export function DebtEditModal({
@@ -31,17 +37,14 @@ export function DebtEditModal({
   onClose,
   onSaved
 }: DebtEditModalProps) {
-  const [debtCurrency, setDebtCurrency] = useState<DebtCurrency>(
-    debt.currency ?? currency
-  );
+  const [debtCurrency, setDebtCurrency] = useState<DebtCurrency>(debt.currency ?? currency);
   const [creditor, setCreditor] = useState(debt.creditor);
-  const [totalAmount, setTotalAmount] = useState(() =>
-    normalizeNumericInput(debt.total_amount)
-  );
-  const [paidAmount, setPaidAmount] = useState(() =>
-    normalizeNumericInput(debt.paid_amount)
-  );
+  const [totalAmount, setTotalAmount] = useState(() => normalizeNumericInput(debt.total_amount));
+  const [paidAmount, setPaidAmount] = useState(() => normalizeNumericInput(debt.paid_amount));
   const [dueDate, setDueDate] = useState(() => toDateInputValue(debt.due_date));
+  const [termMonths, setTermMonths] = useState(() =>
+    debt.term_months ? String(debt.term_months) : ""
+  );
   const [notes, setNotes] = useState(debt.notes ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -60,6 +63,7 @@ export function DebtEditModal({
 
     const total = parseDecimal(totalAmount);
     const paid = parseDecimal(paidAmount);
+    const months = termMonths.trim() ? Number(termMonths) : null;
 
     if (!Number.isFinite(total) || total <= 0) {
       setError("El monto total debe ser mayor a 0.");
@@ -67,6 +71,10 @@ export function DebtEditModal({
     }
     if (!Number.isFinite(paid) || paid < 0 || paid > total) {
       setError("El monto abonado debe estar entre 0 y el monto total.");
+      return;
+    }
+    if (months !== null && (!Number.isInteger(months) || months < 1 || months > 600)) {
+      setError("Los meses deben ser un número entero entre 1 y 600.");
       return;
     }
 
@@ -79,6 +87,7 @@ export function DebtEditModal({
         totalAmount: total,
         paidAmount: paid,
         dueDate: dueDate || null,
+        termMonths: months,
         notes: notes.trim() || null
       })
     });
@@ -105,7 +114,7 @@ export function DebtEditModal({
           <div>
             <h3 className="text-base font-semibold text-slate-900">Editar deuda</h3>
             <p className="text-xs text-slate-500">
-              Ajusta acreedor, moneda, montos, vencimiento o notas.
+              Ajusta acreedor, moneda, montos, plazo, vencimiento o notas.
             </p>
           </div>
           <button
@@ -183,7 +192,23 @@ export function DebtEditModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                Plazo (meses)
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="600"
+                step="1"
+                value={termMonths}
+                onChange={(e) => setTermMonths(e.target.value)}
+                placeholder="Ej. 12"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">
                 Fecha de vencimiento

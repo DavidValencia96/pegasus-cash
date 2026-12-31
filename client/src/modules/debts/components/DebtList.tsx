@@ -1,5 +1,15 @@
-import { useState } from "react";
-import { Pencil, Trash2, PlusCircle, Check, X, Loader2, Clock } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  Pencil,
+  Trash2,
+  PlusCircle,
+  Check,
+  X,
+  Loader2,
+  Clock,
+  AlertTriangle,
+  History
+} from "lucide-react";
 import type { Debt } from "../types";
 
 interface DebtListProps {
@@ -13,6 +23,7 @@ interface DebtListProps {
     amount: number,
     options: { recordAsExpense: boolean }
   ) => Promise<{ ok: boolean; error?: string }>;
+  onViewHistory: (debt: Debt) => void;
 }
 
 const statusStyles: Record<Debt["status"], string> = {
@@ -94,21 +105,60 @@ function DebtListContent({
   currency,
   onEdit,
   onDelete,
-  onAddPayment
+  onAddPayment,
+  onViewHistory
 }: Required<Pick<DebtListProps, "currency">> & DebtListProps) {
   const [payingId, setPayingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [paymentAmount, setPaymentAmount] = useState("");
   const [recordAsExpense, setRecordAsExpense] = useState(true);
   const [monthlyTarget, setMonthlyTarget] = useState("");
+  const [selectedSimDebtId, setSelectedSimDebtId] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const activeDebts = useMemo(
+    () => items.filter((debt) => debt.status !== "pagada"),
+    [items]
+  );
 
   const amountStep = currency === "USD" ? "0.01" : "1";
   const targetStep = currency === "USD" ? "10" : "1000";
   const targetPlaceholder = currency === "USD" ? "Ej. 150" : "Ej. 300000";
   const parsedTarget = Number(monthlyTarget.replace(",", "."));
   const targetNum = Number.isFinite(parsedTarget) && parsedTarget > 0 ? parsedTarget : 0;
+
+  const simulatedDebt = useMemo(
+    () => activeDebts.find((d) => d.id === selectedSimDebtId) ?? null,
+    [activeDebts, selectedSimDebtId]
+  );
+
+  const simulatedPending = useMemo(() => {
+    if (!simulatedDebt) return 0;
+    const total = Number(simulatedDebt.total_amount) || 0;
+    const paid = Number(simulatedDebt.paid_amount) || 0;
+    return Math.max(roundAmount(total - paid, currency), 0);
+  }, [simulatedDebt, currency]);
+
+  const simulatedMonths =
+    simulatedDebt && simulatedPending > 0 && targetNum > 0
+      ? Math.ceil(simulatedPending / targetNum)
+      : null;
+
+  const simulatedTermMonths =
+    simulatedDebt?.term_months && simulatedDebt.term_months > 0
+      ? simulatedDebt.term_months
+      : null;
+
+  const simulatedExceedsTerm =
+    simulatedMonths !== null &&
+    simulatedTermMonths !== null &&
+    simulatedMonths > simulatedTermMonths;
+
+  const suggestedMonthlyForTerm =
+    simulatedDebt && simulatedTermMonths !== null && simulatedPending > 0
+      ? roundAmount(simulatedPending / simulatedTermMonths, currency)
+      : null;
 
   function startPayment(id: string) {
     setConfirmDeleteId(null);
@@ -151,30 +201,100 @@ function DebtListContent({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-            <Clock className="h-3.5 w-3.5 text-teal-700" />
-            Simulador rápido de cierre
-          </span>
-          <span className="text-slate-400">
-            {targetNum > 0
-              ? `Estimación con ${formatMoney(targetNum, currency)}/mes`
-              : "Ingresa un monto para ver meses estimados"}
-          </span>
+      <div className="space-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+              <Clock className="h-3.5 w-3.5 text-teal-700" />
+              Simulador rápido de cierre
+            </span>
+
+            <select
+              aria-label="Seleccionar deuda para simular cierre"
+              value={simulatedDebt ? simulatedDebt.id : ""}
+              onChange={(e) => setSelectedSimDebtId(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 focus:border-teal-600 focus:outline-none"
+            >
+              <option value="">
+                {activeDebts.length === 0
+                  ? "Sin deudas activas"
+                  : "Selecciona una deuda activa..."}
+              </option>
+              {activeDebts.map((debt) => {
+                const pending = Math.max(
+                  (Number(debt.total_amount) || 0) - (Number(debt.paid_amount) || 0),
+                  0
+                );
+                return (
+                  <option key={debt.id} value={debt.id}>
+                    {debt.creditor} · Resta {formatMoney(pending, currency)}
+                  </option>
+                );
+              })}
+            </select>
+
+            <span className="text-slate-600">
+              {simulatedMonths !== null
+                ? `Cierre estimado: ~${simulatedMonths} ${simulatedMonths === 1 ? "mes" : "meses"}`
+                : targetNum > 0
+                  ? `Abono: ${formatMoney(targetNum, currency)}/mes`
+                  : "Elige deuda y monto"}
+            </span>
+          </div>
+
+          <label className="flex items-center gap-2">
+            <span>Abono mensual ({currency}):</span>
+            <input
+              type="number"
+              min="1"
+              step={targetStep}
+              placeholder={targetPlaceholder}
+              value={monthlyTarget}
+              onChange={(e) => setMonthlyTarget(e.target.value)}
+              className="w-32 rounded-lg border border-slate-200 px-2.5 py-1 text-xs tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none"
+            />
+          </label>
         </div>
-        <label className="flex items-center gap-2">
-          <span>Abono mensual objetivo ({currency}):</span>
-          <input
-            type="number"
-            min="1"
-            step={targetStep}
-            placeholder={targetPlaceholder}
-            value={monthlyTarget}
-            onChange={(e) => setMonthlyTarget(e.target.value)}
-            className="w-32 rounded-lg border border-slate-200 px-2.5 py-1 text-xs tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none"
-          />
-        </label>
+
+        {simulatedDebt && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2">
+              {simulatedTermMonths !== null ? (
+                <span className="text-slate-500">
+                  Plazo pactado: <strong className="text-slate-700">{simulatedTermMonths} meses</strong>
+                </span>
+              ) : (
+                <span className="text-slate-400">Sin plazo en meses configurado</span>
+              )}
+
+              {suggestedMonthlyForTerm !== null && suggestedMonthlyForTerm > 0 && (
+                <span className="text-slate-500">
+                  · Cuota para cumplir plazo:{" "}
+                  <strong className="text-teal-700 tabular-nums">
+                    {formatMoney(suggestedMonthlyForTerm, currency)}/mes
+                  </strong>
+                </span>
+              )}
+
+              {simulatedExceedsTerm && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
+                  <AlertTriangle className="h-3 w-3" />
+                  Excede el plazo de {simulatedTermMonths}m
+                </span>
+              )}
+            </div>
+
+            {suggestedMonthlyForTerm !== null && suggestedMonthlyForTerm > 0 && (
+              <button
+                type="button"
+                onClick={() => setMonthlyTarget(String(suggestedMonthlyForTerm))}
+                className="rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 font-medium text-teal-800 transition hover:bg-teal-100"
+              >
+                Usar cuota sug.
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {items.length === 0 ? (
@@ -192,15 +312,26 @@ function DebtListContent({
             const isPaying = payingId === debt.id;
             const isConfirmingDelete = confirmDeleteId === debt.id;
             const dueBadge = getDueBadge(debt, anchorNowMs);
+
+            const isSimulatedCard = simulatedDebt?.id === debt.id;
             const estimatedMonths =
-              debt.status !== "pagada" && pending > 0 && targetNum > 0
+              isSimulatedCard && debt.status !== "pagada" && pending > 0 && targetNum > 0
                 ? Math.ceil(pending / targetNum)
                 : null;
+
+            const cardTermMonths =
+              debt.term_months && debt.term_months > 0 ? debt.term_months : null;
+            const cardExceedsTerm =
+              estimatedMonths !== null &&
+              cardTermMonths !== null &&
+              estimatedMonths > cardTermMonths;
 
             return (
               <div
                 key={debt.id}
-                className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"
+                className={`flex flex-col justify-between gap-3 rounded-xl border bg-white p-4 transition ${
+                  isSimulatedCard ? "border-teal-300 ring-1 ring-teal-600/15" : "border-slate-200"
+                }`}
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3">
@@ -220,11 +351,14 @@ function DebtListContent({
                           </span>
                         )}
                       </div>
-                      {debt.due_date && (
-                        <p className="text-xs text-slate-500">
-                          Vence: {formatDueDateDisplay(debt.due_date, debtCurrency)}
-                        </p>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        {debt.due_date && (
+                          <span>Vence: {formatDueDateDisplay(debt.due_date, debtCurrency)}</span>
+                        )}
+                        {cardTermMonths ? (
+                          <span>· Plazo: {cardTermMonths} meses</span>
+                        ) : null}
+                      </div>
                       {debt.notes && (
                         <p className="mt-1 line-clamp-1 text-xs text-slate-400">
                           {debt.notes}
@@ -264,8 +398,13 @@ function DebtListContent({
                     <div className="flex items-center justify-between text-xs text-slate-500">
                       <span>Abonado: {formatProgressLabel(progress)}</span>
                       {estimatedMonths !== null && (
-                        <span className="font-medium text-teal-700 tabular-nums">
+                        <span
+                          className={`font-medium tabular-nums ${
+                            cardExceedsTerm ? "text-amber-700" : "text-teal-700"
+                          }`}
+                        >
                           ~{estimatedMonths} {estimatedMonths === 1 ? "mes" : "meses"}
+                          {cardExceedsTerm ? ` (plazo ${cardTermMonths}m)` : ""}
                         </span>
                       )}
                     </div>
@@ -337,10 +476,24 @@ function DebtListContent({
                         </button>
                       )}
 
-                      {debt.status === "pagada" && (
-                        <span className="ml-auto text-xs font-medium text-emerald-700">
-                          Liquidada
-                        </span>
+                      {!isPaying && (
+                        <div className="ml-auto flex items-center gap-1.5">
+                          {(paid > 0 || debt.status === "pagada") && (
+                            <button
+                              type="button"
+                              onClick={() => onViewHistory(debt)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                            >
+                              <History className="h-3.5 w-3.5" />
+                              Histórico
+                            </button>
+                          )}
+                          {debt.status === "pagada" && (
+                            <span className="text-xs font-medium text-emerald-700">
+                              Liquidada
+                            </span>
+                          )}
+                        </div>
                       )}
 
                       {isPaying && (

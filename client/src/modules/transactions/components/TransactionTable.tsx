@@ -9,12 +9,14 @@ import {
   X
 } from "lucide-react";
 import { EmptyState } from "../../../components/FeedbackStates";
+import { getLocalTimeZone, toDayKeyInTimeZone } from "../../../lib/date";
 import type { CurrencyCode, Transaction, TransactionType } from "../types";
 
 const PAGE_SIZE = 10;
 
 interface TransactionTableProps {
   items: Transaction[];
+  allCurrencyItems?: Transaction[];
   currency?: CurrencyCode;
   onEdit: (tx: Transaction) => void;
   onDelete: (id: string) => void;
@@ -29,21 +31,14 @@ function formatMoney(amount: number | string, currency: CurrencyCode) {
   return formatted.replace(/\u00a0/g, " ");
 }
 
-function toDayKey(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.slice(0, 10);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 export function TransactionTable({
   items,
+  allCurrencyItems,
   currency = "COP",
   onEdit,
   onDelete
 }: TransactionTableProps) {
+  const timeZone = useMemo(() => getLocalTimeZone(), []);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("__all__");
@@ -55,11 +50,19 @@ export function TransactionTable({
   const [maxAmount, setMaxAmount] = useState("");
   const [page, setPage] = useState(1);
 
+  const hasTableDateRange = Boolean(fromDate || toDate);
+  const sourceItems = useMemo(() => {
+    if (hasTableDateRange && allCurrencyItems && allCurrencyItems.length > 0) {
+      return allCurrencyItems;
+    }
+    return items;
+  }, [hasTableDateRange, allCurrencyItems, items]);
+
   const categoryOptions = useMemo(() => {
     const map = new Map<string, string>();
     let hasUncategorized = false;
 
-    for (const tx of items) {
+    for (const tx of sourceItems) {
       if (tx.category_name) {
         map.set(tx.category_name, tx.category_name);
       } else {
@@ -71,7 +74,7 @@ export function TransactionTable({
       names: Array.from(map.values()).sort((a, b) => a.localeCompare(b, "es")),
       hasUncategorized
     };
-  }, [items]);
+  }, [sourceItems]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -98,10 +101,10 @@ export function TransactionTable({
     const min = minAmount !== "" ? Number(minAmount) : null;
     const max = maxAmount !== "" ? Number(maxAmount) : null;
 
-    return items.filter((tx) => {
+    return sourceItems.filter((tx) => {
       const rowCurrency: CurrencyCode = tx.currency === "USD" ? "USD" : currency;
       const amount = Number(tx.amount) || 0;
-      const day = toDayKey(tx.occurred_at);
+      const day = toDayKeyInTimeZone(tx.occurred_at, timeZone);
 
       if (q && !tx.description.toLowerCase().includes(q)) return false;
       if (typeFilter !== "all" && tx.type !== typeFilter) return false;
@@ -121,8 +124,9 @@ export function TransactionTable({
       return true;
     });
   }, [
-    items,
+    sourceItems,
     currency,
+    timeZone,
     searchText,
     categoryFilter,
     typeFilter,
@@ -156,9 +160,9 @@ export function TransactionTable({
         <div>
           <h2 className="text-sm font-semibold text-slate-800">Historial de Movimientos</h2>
           <p className="text-xs text-slate-500">
-            {filteredItems.length === items.length
-              ? `${items.length} registros`
-              : `${filteredItems.length} de ${items.length} registros`}
+            {filteredItems.length === sourceItems.length
+              ? `${sourceItems.length} registros`
+              : `${filteredItems.length} de ${sourceItems.length} registros`}
           </p>
         </div>
 
@@ -360,9 +364,9 @@ export function TransactionTable({
 
       {pageItems.length === 0 ? (
         <EmptyState
-          title={items.length === 0 ? "Sin movimientos en este período" : "Sin coincidencias"}
+          title={sourceItems.length === 0 ? "Sin movimientos en este período" : "Sin coincidencias"}
           description={
-            items.length === 0
+            sourceItems.length === 0
               ? "Registra un ingreso o gasto arriba o cambia el período para ver tu historial."
               : "Ajusta o limpia los filtros de la tabla para ver más registros."
           }
@@ -395,6 +399,10 @@ export function TransactionTable({
                 {pageItems.map((tx) => {
                   const isIncome = tx.type === "ingreso";
                   const rowCurrency: CurrencyCode = tx.currency === "USD" ? "USD" : currency;
+                  const dayKey = toDayKeyInTimeZone(tx.occurred_at, timeZone);
+                  const [y, m, d] = dayKey.split("-");
+                  const formattedDate = y && m && d ? `${d}/${m}/${y}` : dayKey;
+
                   return (
                     <tr key={tx.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3 font-medium text-slate-800">{tx.description}</td>
@@ -412,7 +420,7 @@ export function TransactionTable({
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-600">
-                        {new Date(tx.occurred_at).toLocaleDateString("es-CO")}
+                        {formattedDate}
                       </td>
                       <td
                         className={`whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums ${

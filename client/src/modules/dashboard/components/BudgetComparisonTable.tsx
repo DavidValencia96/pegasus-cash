@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Pencil, Trash2 } from "lucide-react";
 import { formatMoney } from "../../../lib/formatMoney";
+import { getLocalTimeZone, toDayKeyInTimeZone } from "../../../lib/date";
 import type { Category } from "../../categories/types";
 import type { CurrencyCode, Transaction } from "../../transactions/types";
 
@@ -9,14 +10,25 @@ interface BudgetComparisonTableProps {
   transactions: Transaction[];
   currency?: CurrencyCode;
   pageSize?: number;
+  onEditTransaction?: (tx: Transaction) => void;
+  onDeleteTransaction?: (tx: Transaction) => void;
+}
+
+function formatDayEsCo(value: string, timeZone: string): string {
+  const key = toDayKeyInTimeZone(value, timeZone);
+  const [y, m, d] = key.split("-");
+  return y && m && d ? `${d}/${m}/${y}` : key;
 }
 
 export function BudgetComparisonTable({
   categories,
   transactions,
   currency = "COP",
-  pageSize = 3
+  pageSize = 3,
+  onEditTransaction,
+  onDeleteTransaction
 }: BudgetComparisonTableProps) {
+  const timeZone = useMemo(() => getLocalTimeZone(), []);
   const [expandedCategoryId, setExpandedCategoryId] = useState<string | null>(null);
   const [pageByCategory, setPageByCategory] = useState<Record<string, number>>({});
 
@@ -118,6 +130,7 @@ export function BudgetComparisonTable({
                     usagePct={usagePct}
                     variance={variance}
                     currency={currency}
+                    timeZone={timeZone}
                     isExpanded={isExpanded}
                     overLimit={overLimit}
                     nearLimit={nearLimit}
@@ -130,6 +143,8 @@ export function BudgetComparisonTable({
                     paginatedItems={paginatedItems}
                     onToggle={() => toggleCategory(cat.id)}
                     onPageChange={(nextPage) => setPage(cat.id, nextPage)}
+                    onEditTransaction={onEditTransaction}
+                    onDeleteTransaction={onDeleteTransaction}
                   />
                 );
               })}
@@ -148,6 +163,7 @@ interface FragmentRowProps {
   usagePct: number | null;
   variance: number | null;
   currency: CurrencyCode;
+  timeZone: string;
   isExpanded: boolean;
   overLimit: boolean;
   nearLimit: boolean;
@@ -160,6 +176,8 @@ interface FragmentRowProps {
   paginatedItems: Transaction[];
   onToggle: () => void;
   onPageChange: (page: number) => void;
+  onEditTransaction?: (tx: Transaction) => void;
+  onDeleteTransaction?: (tx: Transaction) => void;
 }
 
 function FragmentRow({
@@ -169,6 +187,7 @@ function FragmentRow({
   usagePct,
   variance,
   currency,
+  timeZone,
   isExpanded,
   overLimit,
   nearLimit,
@@ -180,8 +199,12 @@ function FragmentRow({
   startIdx,
   paginatedItems,
   onToggle,
-  onPageChange
+  onPageChange,
+  onEditTransaction,
+  onDeleteTransaction
 }: FragmentRowProps) {
+  const showActions = Boolean(onEditTransaction || onDeleteTransaction);
+
   return (
     <>
       <tr className="text-slate-700 hover:bg-slate-50/60">
@@ -279,6 +302,9 @@ function FragmentRow({
                           <th className="px-3.5 py-2">Origen</th>
                           <th className="px-3.5 py-2">Fecha</th>
                           <th className="px-3.5 py-2 text-right">Monto</th>
+                          {showActions && (
+                            <th className="px-3.5 py-2 text-right">Acciones</th>
+                          )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -302,7 +328,7 @@ function FragmentRow({
                               </td>
                               <td className="px-3.5 py-2 text-slate-500">{tx.origin ?? "web"}</td>
                               <td className="whitespace-nowrap px-3.5 py-2 tabular-nums text-slate-500">
-                                {new Date(tx.occurred_at).toLocaleDateString("es-CO")}
+                                {formatDayEsCo(tx.occurred_at, timeZone)}
                               </td>
                               <td
                                 className={`whitespace-nowrap px-3.5 py-2 text-right font-semibold tabular-nums ${
@@ -312,6 +338,32 @@ function FragmentRow({
                                 {isIncome ? "+" : "-"}
                                 {formatMoney(Number(tx.amount) || 0, currency)} {currency}
                               </td>
+                              {showActions && (
+                                <td className="whitespace-nowrap px-3.5 py-2 text-right">
+                                  <div className="inline-flex items-center justify-end gap-1">
+                                    {onEditTransaction && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onEditTransaction(tx)}
+                                        aria-label={`Editar movimiento ${tx.description}`}
+                                        className="rounded-md p-1 text-slate-500 transition hover:bg-slate-100 hover:text-teal-700"
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
+                                    {onDeleteTransaction && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onDeleteTransaction(tx)}
+                                        aria-label={`Eliminar movimiento ${tx.description}`}
+                                        className="rounded-md p-1 text-slate-500 transition hover:bg-rose-50 hover:text-rose-700"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              )}
                             </tr>
                           );
                         })}

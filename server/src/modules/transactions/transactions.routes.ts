@@ -26,6 +26,26 @@ function escapeCsvCell(value: unknown): string {
   return safe;
 }
 
+function formatCsvDay(value: unknown): string {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)) {
+    return value.slice(0, 10);
+  }
+  const date = value instanceof Date ? value : new Date(String(value ?? ""));
+  if (Number.isNaN(date.getTime())) return String(value ?? "");
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(date);
+
+  const year = parts.find((p) => p.type === "year")?.value ?? "1970";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+
 transactionsRouter.get("/export", async (req: AuthenticatedRequest, res) => {
   const format = req.query.format === "json" ? "json" : "csv";
   const parsed = listTransactionsQuerySchema.safeParse({
@@ -65,7 +85,7 @@ transactionsRouter.get("/export", async (req: AuthenticatedRequest, res) => {
     const rows = items.map((tx) =>
       [
         tx.id,
-        new Date(tx.occurred_at).toISOString(),
+        formatCsvDay(tx.occurred_at),
         tx.type,
         tx.amount,
         tx.currency,

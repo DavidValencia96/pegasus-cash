@@ -20,6 +20,7 @@ export function DebtForm({ defaultCurrency = "COP", onCreated }: DebtFormProps) 
   const [totalAmount, setTotalAmount] = useState("");
   const [paidAmount, setPaidAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [termMonths, setTermMonths] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -33,6 +34,7 @@ export function DebtForm({ defaultCurrency = "COP", onCreated }: DebtFormProps) 
 
     const total = parseDecimal(totalAmount);
     const paid = paidAmount.trim() ? parseDecimal(paidAmount) : 0;
+    const months = termMonths.trim() ? Number(termMonths) : null;
 
     if (!Number.isFinite(total) || total <= 0) {
       setError("Ingresa un monto total válido mayor a 0.");
@@ -40,6 +42,10 @@ export function DebtForm({ defaultCurrency = "COP", onCreated }: DebtFormProps) 
     }
     if (!Number.isFinite(paid) || paid < 0 || paid > total) {
       setError("El abonado inicial debe estar entre 0 y el monto total.");
+      return;
+    }
+    if (months !== null && (!Number.isInteger(months) || months < 1 || months > 600)) {
+      setError("Los meses deben ser un número entero entre 1 y 600.");
       return;
     }
 
@@ -52,6 +58,7 @@ export function DebtForm({ defaultCurrency = "COP", onCreated }: DebtFormProps) 
         totalAmount: total,
         paidAmount: paid,
         dueDate: dueDate || null,
+        termMonths: months,
         notes: notes.trim() || null
       })
     });
@@ -67,6 +74,7 @@ export function DebtForm({ defaultCurrency = "COP", onCreated }: DebtFormProps) 
     setTotalAmount("");
     setPaidAmount("");
     setDueDate("");
+    setTermMonths("");
     setNotes("");
   }
 
@@ -98,7 +106,7 @@ export function DebtForm({ defaultCurrency = "COP", onCreated }: DebtFormProps) 
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
-        <div className="lg:col-span-4">
+        <div className="lg:col-span-3">
           <label className="mb-1 block text-xs font-medium text-slate-600">
             Acreedor
           </label>
@@ -135,7 +143,7 @@ export function DebtForm({ defaultCurrency = "COP", onCreated }: DebtFormProps) 
           </div>
         </div>
 
-        <div className="lg:col-span-3">
+        <div className="lg:col-span-2">
           <label className="mb-1 block text-xs font-medium text-slate-600">
             Abonado (opcional)
           </label>
@@ -153,6 +161,22 @@ export function DebtForm({ defaultCurrency = "COP", onCreated }: DebtFormProps) 
               className="w-full py-2 text-sm tabular-nums text-slate-900 focus:outline-none"
             />
           </div>
+        </div>
+
+        <div className="lg:col-span-2">
+          <label className="mb-1 block text-xs font-medium text-slate-600">
+            Plazo (meses)
+          </label>
+          <input
+            type="number"
+            min="1"
+            max="600"
+            step="1"
+            placeholder="Ej. 12"
+            value={termMonths}
+            onChange={(e) => setTermMonths(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm tabular-nums text-slate-800 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+          />
         </div>
 
         <div className="lg:col-span-2">
